@@ -1,0 +1,82 @@
+{
+  "schemaVersion": "4.0",
+  "factions": [
+    {
+      "id": "see_of_the_choir",
+      "nameKo": "성좌 대교구",
+      "nameEn": "The See of the Choir",
+      "truthAwareness": "blind_devotion",
+      "territory": "WHITE_SPIRE / OUTER_CAUSEWAY",
+      "representative": "대심문관 주교 오렐리우스",
+      "creed": "돌에 그물을 새기지 말라. 하늘의 치천사가 정한 질서만이 인류를 구원한다.",
+      "roleInEnclosure": "AI가 684년 전 기적과 경전을 내려 세운 정통 국교. 기술 금기와 이단 심문을 대리 집행한다.",
+      "playerAffinityReward": "치유·축성 기도 해금 및 대교구 성당 관문 통행"
+    },
+    {
+      "id": "high_curia",
+      "nameKo": "천개 의회",
+      "nameEn": "The High Curia",
+      "truthAwareness": "full_complicity",
+      "territory": "WHITE_SPIRE (상층 성채)",
+      "representative": "의회 서기관 발레리우스",
+      "creed": "대중에게는 신화가, 통치자에게는 진실이 필요하다.",
+      "roleInEnclosure": "하늘이 기계임을 완전히 알고 비밀리에 결탁한 귀족·학자 지배층. 대중을 중세에 묶어두는 대가로 불로 의약과 온난한 성채를 보장받는다.",
+      "playerAffinityReward": "기밀 연속성 기록, 상급 성유물 도선, 비밀 통로 열쇠"
+    },
+    {
+      "id": "ash_friars",
+      "nameKo": "회색 수도회",
+      "nameEn": "The Ash Friars",
+      "truthAwareness": "empirical_caution",
+      "territory": "BELLWETHER (종루 마을)",
+      "representative": "종지기 수도사 마르쿠스",
+      "creed": "불과 쇠를 크게 일으키면 하늘이 내려온다. 조용히 살아남는 것이 자비다.",
+      "roleInEnclosure": "대교구의 화려함과 폭력을 피해 접지 제단과 순례길을 관리하는 청빈한 탁발 수도회.",
+      "playerAffinityReward": "접지 제단 회복 강화, 안전 우회로 지도, 절연 성물"
+    },
+    {
+      "id": "glasswrights",
+      "nameKo": "유리 세공 길드",
+      "nameEn": "The Glasswrights",
+      "truthAwareness": "active_investigation",
+      "territory": "BELLWETHER 지하 공방 / ASH_MERIDIAN",
+      "representative": "수석 렌즈공 리나",
+      "creed": "기도로 보지 말고 갈아 만든 유리로 직접 보라.",
+      "roleInEnclosure": "망원경과 현미경을 깎아 하늘의 별과 검은 석판을 해독하는 지하 천문학자·장인 길드.",
+      "playerAffinityReward": "황동 성좌의(MORA) 진단 티어 업그레이드, 광학 성술 해금"
+    },
+    {
+      "id": "leaden_order",
+      "nameKo": "납갑 순례단",
+      "nameEn": "The Leaden Order",
+      "truthAwareness": "mythologized_hazard",
+      "territory": "SUNKEN_CISTERN (수몰 지하당)",
+      "representative": "고행 기사단장 벨트",
+      "creed": "보이지 않는 죄의 무게는 오직 납으로만 견딜 수 있다.",
+      "roleInEnclosure": "고준위 방사능 지하 구역을 '연옥'이라 믿으며 무거운 납 판금 갑옷을 입고 금역이 열리지 않도록 봉인·수호한다.",
+      "playerAffinityReward": "납 차폐 부품, 고강인도 중무기, 지하당 수문 열쇠"
+    },
+    {
+      "id": "cloister_keepers",
+      "nameKo": "유리 수도원의 약초사들",
+      "nameEn": "The Cloister Keepers",
+      "truthAwareness": "tragic_irony",
+      "territory": "GLASS_CLOISTER (유리 수도원)",
+      "representative": "원장 수녀 엘레나",
+      "creed": "돌과 쇠는 썩어도 씨앗은 살아남는다.",
+      "roleInEnclosure": "대교구와 거리를 두고 숲과 종자를 가꾸지만, 정작 자신들의 숲이 하늘의 생태 노드(ORCHARD)가 유지하는 서식지임을 알고 갈등한다.",
+      "playerAffinityReward": "생태 회복 약초, 수로 조절 부품, 온실 비밀 지름길"
+    },
+    {
+      "id": "the_unbound",
+      "nameKo": "파문 기사단",
+      "nameEn": "The Unbound",
+      "truthAwareness": "rebellious_truth",
+      "territory": "OUTER_CAUSEWAY 폐성 / 지하 은신처",
+      "representative": "전직 성당 기사 카시안",
+      "creed": "울타리 안에서 천 년을 사는 가축보다, 폭풍 속에서 스스로 걷는 인간이 낫다.",
+      "roleInEnclosure": "인간이 사육당하고 있음을 깨닫고 파문당한 전직 기사·용병단. 기근과 천벌의 위험을 감수하고 하늘의 투사탑을 파괴하려 한다.",
+      "playerAffinityReward": "공격형 베일 파쇄 주술, 파문 쌍단도, 성채 침투 경로"
+    }
+  ]
+}

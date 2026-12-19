@@ -1,0 +1,152 @@
+{
+  "schemaVersion": "4.0",
+  "standardEnemies": [
+    {
+      "id": "causeway_watcher",
+      "mythName": "성벽의 돌눈 감시자",
+      "techName": "VIGIL 표적 스캐너 (Surveyor)",
+      "role": "scout_ranged",
+      "maxHp": 45,
+      "maxPosture": 40,
+      "maxVeilIntegrity": 50,
+      "desyncDurationSec": 2.2,
+      "states": [
+        "Dormant",
+        "Scan",
+        "Alert",
+        "Telegraph",
+        "Attack",
+        "Recovery",
+        "VeilBroken",
+        "Disabled"
+      ],
+      "attacks": [
+        {
+          "id": "starlight_mark_bolt",
+          "startupFrames": 42,
+          "activeFrames": 6,
+          "recoveryFrames": 36,
+          "damage": 14,
+          "parryable": true,
+          "interruptibleByPulse": true,
+          "telegraphCues": [
+            "golden_sightline_to_vermilion",
+            "chime_lock_tone"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cathedral_sentinel",
+      "mythName": "성당 수문 기사",
+      "techName": "MENDER 구역 통제 경비기 (Custodian)",
+      "role": "melee_area_control",
+      "maxHp": 70,
+      "maxPosture": 60,
+      "maxVeilIntegrity": 70,
+      "desyncDurationSec": 2.0,
+      "states": [
+        "Dormant",
+        "Alert",
+        "Telegraph",
+        "Attack",
+        "Recovery",
+        "VeilBroken",
+        "Stagger",
+        "Disabled"
+      ],
+      "attacks": [
+        {
+          "id": "sanctuary_shield_sweep",
+          "startupFrames": 24,
+          "activeFrames": 6,
+          "recoveryFrames": 42,
+          "damage": 12,
+          "parryable": true,
+          "interruptibleByPulse": true,
+          "telegraphCues": [
+            "amber_halo_flare",
+            "heavy_iron_clank"
+          ]
+        }
+      ]
+    }
+  ],
+  "bosses": [
+    {
+      "id": "auriel_warden_04",
+      "mythName": "성문의 수호천사, 아우리엘",
+      "techName": "출입 통제·안전 검사 장치 WARDEN-04",
+      "arenaRoomId": "B01_WARDEN_ARENA",
+      "maxHp": 650,
+      "maxPosture": 120,
+      "maxVeilIntegrity": 100,
+      "veilBrokenDurationSec": 3.0,
+      "phase2HpRatio": 0.6,
+      "disruptionResistanceCooldownSec": 4.0,
+      "rewards": [
+        "relay_spool",
+        "record_current_packet_01"
+      ],
+      "attacks": [
+        {
+          "id": "judgment_gate_slam",
+          "phaseMin": 1,
+          "startupFrames": 36,
+          "activeFrames": 8,
+          "recoveryFrames": 44,
+          "damage": 22,
+          "parryable": false,
+          "interruptibleByPulse": false,
+          "telegraphCues": [
+            "golden_vertical_seal",
+            "cathedral_horn_chime"
+          ]
+        },
+        {
+          "id": "seraph_wing_sweep",
+          "phaseMin": 1,
+          "startupFrames": 28,
+          "activeFrames": 7,
+          "recoveryFrames": 36,
+          "damage": 16,
+          "parryable": true,
+          "interruptibleByPulse": false,
+          "telegraphCues": [
+            "radiant_wing_windup",
+            "metallic_servo_snap"
+          ]
+        },
+        {
+          "id": "sanctified_thrust",
+          "phaseMin": 1,
+          "startupFrames": 20,
+          "activeFrames": 6,
+          "recoveryFrames": 48,
+          "damage": 18,
+          "parryable": true,
+          "interruptibleByPulse": true,
+          "telegraphCues": [
+            "chest_aperture_flare",
+            "steam_vent_hiss"
+          ]
+        },
+        {
+          "id": "hallowed_rail_surge",
+          "phaseMin": 2,
+          "startupFrames": 48,
+          "activeFrames": 90,
+          "recoveryFrames": 36,
+          "damage": 15,
+          "parryable": false,
+          "interruptibleByPulse": true,
+          "exposesMechanicalCoreOnVeilBreak": true,
+          "telegraphCues": [
+            "floor_rune_lane_glow",
+            "60hz_organ_hum"
+          ]
+        }
+      ]
+    }
+  ]
+}

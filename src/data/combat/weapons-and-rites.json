@@ -1,0 +1,273 @@
+{
+  "schemaVersion": "4.0",
+  "weapons": [
+    {
+      "id": "longsword",
+      "mythName": "유랑 기사의 장검",
+      "techName": "고탄소강 접지 장검 (Standard Blade)",
+      "reachPx": 76,
+      "lightAttack": {
+        "startupFrames": 8,
+        "activeFrames": 4,
+        "recoveryFrames": 14,
+        "damage": 22,
+        "postureDamage": 18,
+        "veilDamage": 16,
+        "staminaCost": 13,
+        "interferenceGain": 8
+      },
+      "heavyAttack": {
+        "startupFrames": 17,
+        "activeFrames": 5,
+        "recoveryFrames": 23,
+        "damage": 40,
+        "postureDamage": 34,
+        "veilDamage": 28,
+        "staminaCost": 26,
+        "interferenceGain": 13
+      },
+      "guardCounter": {
+        "startupFrames": 10,
+        "activeFrames": 5,
+        "recoveryFrames": 18,
+        "damage": 36,
+        "postureDamage": 46,
+        "veilDamage": 42,
+        "staminaCost": 18,
+        "interferenceGain": 16
+      }
+    },
+    {
+      "id": "sanctified_mace",
+      "mythName": "성당 철퇴",
+      "techName": "공명 황동 타격봉 (Resonant Mace)",
+      "reachPx": 70,
+      "lightAttack": {
+        "startupFrames": 9,
+        "activeFrames": 4,
+        "recoveryFrames": 15,
+        "damage": 24,
+        "postureDamage": 24,
+        "veilDamage": 22,
+        "staminaCost": 15,
+        "interferenceGain": 10
+      },
+      "heavyAttack": {
+        "startupFrames": 19,
+        "activeFrames": 5,
+        "recoveryFrames": 25,
+        "damage": 44,
+        "postureDamage": 42,
+        "veilDamage": 36,
+        "staminaCost": 28,
+        "interferenceGain": 15
+      },
+      "guardCounter": {
+        "startupFrames": 11,
+        "activeFrames": 5,
+        "recoveryFrames": 19,
+        "damage": 38,
+        "postureDamage": 54,
+        "veilDamage": 48,
+        "staminaCost": 20,
+        "interferenceGain": 18
+      }
+    },
+    {
+      "id": "astral_rapier",
+      "mythName": "천문가의 세검",
+      "techName": "동심 전도 레이피어 (Optical Rapier)",
+      "reachPx": 84,
+      "lightAttack": {
+        "startupFrames": 6,
+        "activeFrames": 4,
+        "recoveryFrames": 11,
+        "damage": 17,
+        "postureDamage": 12,
+        "veilDamage": 26,
+        "staminaCost": 10,
+        "interferenceGain": 12
+      },
+      "heavyAttack": {
+        "startupFrames": 14,
+        "activeFrames": 5,
+        "recoveryFrames": 19,
+        "damage": 32,
+        "postureDamage": 24,
+        "veilDamage": 44,
+        "staminaCost": 20,
+        "interferenceGain": 18
+      },
+      "guardCounter": {
+        "startupFrames": 8,
+        "activeFrames": 4,
+        "recoveryFrames": 15,
+        "damage": 28,
+        "postureDamage": 34,
+        "veilDamage": 56,
+        "staminaCost": 14,
+        "interferenceGain": 20
+      }
+    },
+    {
+      "id": "cathedral_halberd",
+      "mythName": "성당 미늘창",
+      "techName": "절연 장병 할버드 (Inquisitor Polearm)",
+      "reachPx": 102,
+      "lightAttack": {
+        "startupFrames": 10,
+        "activeFrames": 5,
+        "recoveryFrames": 16,
+        "damage": 28,
+        "postureDamage": 24,
+        "veilDamage": 20,
+        "staminaCost": 17,
+        "interferenceGain": 9
+      },
+      "heavyAttack": {
+        "startupFrames": 20,
+        "activeFrames": 6,
+        "recoveryFrames": 26,
+        "damage": 48,
+        "postureDamage": 44,
+        "veilDamage": 34,
+        "staminaCost": 30,
+        "interferenceGain": 14
+      },
+      "guardCounter": {
+        "startupFrames": 11,
+        "activeFrames": 5,
+        "recoveryFrames": 20,
+        "damage": 42,
+        "postureDamage": 52,
+        "veilDamage": 44,
+        "staminaCost": 21,
+        "interferenceGain": 17
+      }
+    },
+    {
+      "id": "leaden_greatsword",
+      "mythName": "납갑 고행 대검",
+      "techName": "고밀도 차폐 철근 대검 (Heavy Plate Blade)",
+      "reachPx": 96,
+      "lightAttack": {
+        "startupFrames": 13,
+        "activeFrames": 5,
+        "recoveryFrames": 20,
+        "damage": 36,
+        "postureDamage": 34,
+        "veilDamage": 24,
+        "staminaCost": 22,
+        "interferenceGain": 9
+      },
+      "heavyAttack": {
+        "startupFrames": 23,
+        "activeFrames": 6,
+        "recoveryFrames": 29,
+        "damage": 60,
+        "postureDamage": 56,
+        "veilDamage": 40,
+        "staminaCost": 34,
+        "interferenceGain": 15
+      },
+      "guardCounter": {
+        "startupFrames": 12,
+        "activeFrames": 6,
+        "recoveryFrames": 22,
+        "damage": 50,
+        "postureDamage": 64,
+        "veilDamage": 50,
+        "staminaCost": 24,
+        "interferenceGain": 18
+      }
+    },
+    {
+      "id": "curved_twin_daggers",
+      "mythName": "파문자의 쌍단도",
+      "techName": "규소 연마 쌍단도 (Wafer-Edge Daggers)",
+      "reachPx": 60,
+      "lightAttack": {
+        "startupFrames": 5,
+        "activeFrames": 4,
+        "recoveryFrames": 9,
+        "damage": 15,
+        "postureDamage": 10,
+        "veilDamage": 20,
+        "staminaCost": 9,
+        "interferenceGain": 14
+      },
+      "heavyAttack": {
+        "startupFrames": 12,
+        "activeFrames": 5,
+        "recoveryFrames": 17,
+        "damage": 29,
+        "postureDamage": 22,
+        "veilDamage": 34,
+        "staminaCost": 18,
+        "interferenceGain": 20
+      },
+      "guardCounter": {
+        "startupFrames": 7,
+        "activeFrames": 4,
+        "recoveryFrames": 13,
+        "damage": 26,
+        "postureDamage": 32,
+        "veilDamage": 46,
+        "staminaCost": 13,
+        "interferenceGain": 22
+      }
+    }
+  ],
+  "ritesAndMiracles": [
+    {
+      "id": "rite_bell_pulse",
+      "category": "miracle",
+      "mythName": "종소리의 파동",
+      "techName": "단거리 EMI 공명 펄스 (Pulse)",
+      "interferenceCost": 30,
+      "veilDamage": 45,
+      "healAmount": 0,
+      "effect": "종탑의 울림 같은 파동을 방출해 적의 영창을 끊고 황금 외피(Veil)를 크게 균열낸다."
+    },
+    {
+      "id": "rite_golden_mend",
+      "category": "miracle",
+      "mythName": "은총의 치유",
+      "techName": "나노 의료 에어로졸 방출 (Mend Spray)",
+      "interferenceCost": 35,
+      "veilDamage": 0,
+      "healAmount": 35,
+      "effect": "따뜻한 황금 안개를 불러 체력을 35 회복한다. 대교구 사제들이 기적으로 여기는 치유술."
+    },
+    {
+      "id": "rite_starlight_lance",
+      "category": "astral_art",
+      "mythName": "성광의 창",
+      "techName": "지향성 광학 간섭 빔 (Refracted Lance)",
+      "interferenceCost": 30,
+      "veilDamage": 55,
+      "healAmount": 0,
+      "effect": "성좌의의 렌즈로 빛을 모아 전방에 은빛 창을 쏜다. 원거리에서 보스의 환영 외피를 찢는 데 특화."
+    },
+    {
+      "id": "rite_veil_shatter",
+      "category": "forbidden_rite",
+      "mythName": "베일 파쇄",
+      "techName": "고출력 광대역 위상 붕괴파 (Veil-Break Burst)",
+      "interferenceCost": 45,
+      "veilDamage": 85,
+      "healAmount": 0,
+      "effect": "축적된 간섭을 한꺼번에 터뜨려 주변 적의 신성 홀로그램 외피를 즉시 벗겨내고 기계 본체를 노출시킨다."
+    },
+    {
+      "id": "rite_iron_vow",
+      "category": "forbidden_rite",
+      "mythName": "철의 서약",
+      "techName": "긴급 접지 방열 프로토콜 (Ground Vent)",
+      "interferenceCost": 25,
+      "veilDamage": 20,
+      "healAmount": 15,
+      "effect": "몸에 쌓인 과부하를 땅으로 흘려보내며 짧은 강인도와 소량의 체력을 얻는다."
+    }
+  ]
+}

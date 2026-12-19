@@ -1,0 +1,28 @@
+{
+  "name": "afterglow-orbital-choir",
+  "private": true,
+  "version": "4.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --config vitest.config.ts",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "qa": "node scripts/qa_gate.mjs"
+  },
+  "dependencies": {
+    "phaser": "4.3.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "typescript": "^5.9.3",
+    "vite": "8.4.0",
+    "vitest": "5.1.0"
+  }
+}

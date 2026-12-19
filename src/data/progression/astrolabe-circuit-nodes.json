@@ -1,0 +1,112 @@
+{
+  "schemaVersion": "4.0",
+  "gridSize": {
+    "cols": 4,
+    "rows": 4
+  },
+  "wireBudgetInitial": 10,
+  "fixedNodes": {
+    "power_core": {
+      "col": 0,
+      "row": 1
+    },
+    "output_melee": {
+      "col": 3,
+      "row": 0
+    },
+    "output_signal": {
+      "col": 3,
+      "row": 1
+    },
+    "output_mobility": {
+      "col": 3,
+      "row": 3
+    }
+  },
+  "components": [
+    {
+      "id": "hv_capacitor",
+      "mythName": "황동 축전구",
+      "techName": "고압 전해 축전기 (450V)",
+      "size": [
+        1,
+        1
+      ],
+      "targetOutput": "any",
+      "effects": {
+        "maxInterferenceBonus": 25,
+        "decayMultiplier": 0.75
+      }
+    },
+    {
+      "id": "ceramic_resistor",
+      "mythName": "도기 절연석",
+      "techName": "세라믹 시멘트 저항기 (10Ω)",
+      "size": [
+        1,
+        1
+      ],
+      "targetOutput": "any",
+      "effects": {
+        "overloadSelfDamageMultiplier": 0.4,
+        "guardChipReduction": 0.3
+      }
+    },
+    {
+      "id": "gold_bus_bar",
+      "mythName": "금사 도선",
+      "techName": "금도금 저저항 버스바",
+      "size": [
+        1,
+        1
+      ],
+      "targetOutput": "output_melee",
+      "effects": {
+        "deflectWindowBonusFrames": 2,
+        "guardCounterPostureMultiplier": 1.2
+      }
+    },
+    {
+      "id": "schottky_diode",
+      "mythName": "단방향 성인",
+      "techName": "쇼트키 역류 방지 다이오드",
+      "size": [
+        1,
+        1
+      ],
+      "targetOutput": "output_mobility",
+      "effects": {
+        "dodgeIFrameBonus": 2,
+        "staminaCostMultiplier": 0.9
+      }
+    },
+    {
+      "id": "signal_amp_coil",
+      "mythName": "공명 구리 고리",
+      "techName": "RF 신호 증폭 코일",
+      "size": [
+        1,
+        1
+      ],
+      "targetOutput": "output_signal",
+      "effects": {
+        "signalArtCostDelta": -6,
+        "desyncDurationBonusSec": 0.6
+      }
+    },
+    {
+      "id": "damaged_soc_wafer",
+      "mythName": "규소 성판 파편",
+      "techName": "손상된 3nm SoC 실리콘 칩",
+      "size": [
+        2,
+        2
+      ],
+      "targetOutput": "all_connected",
+      "effects": {
+        "criticalExecutionMultiplier": 1.4,
+        "healRatioOnCritical": 0.15
+      }
+    }
+  ]
+}

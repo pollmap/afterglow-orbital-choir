@@ -1,0 +1,480 @@
+{
+  "schemaVersion": "4.0",
+  "hubRoomId": "H01_BELLWETHER_HUB",
+  "designPhilosophy": "Dark Souls 1 vertical gothic interconnected loops + Elden Ring optional side pockets, Relay Anchors & Sky Alert",
+  "skyboxLandmarks": [
+    {
+      "id": "LANDMARK_GOLDEN_SERAPH",
+      "mythName": "황금의 치천사 (백탑 위 구름 속 신격)",
+      "techName": "CANTICLE-CROWN 성층권 홀로그램 투영 & 기상 통제 코어",
+      "visibleFromZones": [
+        "BELLWETHER",
+        "OUTER_CAUSEWAY",
+        "GLASS_CLOISTER",
+        "ASH_MERIDIAN",
+        "WHITE_SPIRE"
+      ]
+    },
+    {
+      "id": "LANDMARK_ORBITAL_RING",
+      "mythName": "별의 성좌 고리",
+      "techName": "LARK/VIGIL 저궤도 군집 위성망",
+      "visibleFromZones": [
+        "BELLWETHER",
+        "OUTER_CAUSEWAY",
+        "ASH_MERIDIAN",
+        "WHITE_SPIRE"
+      ]
+    }
+  ],
+  "rooms": [
+    {
+      "id": "H01_BELLWETHER_HUB",
+      "zone": "BELLWETHER",
+      "elevation": 0,
+      "role": "hub",
+      "hasGroundingStation": true,
+      "hasRelayAnchor": false,
+      "sightlines": [
+        "상단 하늘: 백탑의 성채(WHITE_SPIRE)와 구름 속 황금 치천사 실루엣",
+        "바닥 배수 철창 아래: 수몰 지하당(SUNKEN_CISTERN) 청록색 수중 수차 불빛",
+        "좌측 잠긴 수직 리프트: '반대편에서 작동하지 않음' (아우리엘/WARDEN-04 격파 후 1차 제사장 엘리베이터 회귀)"
+      ],
+      "exits": [
+        {
+          "doorId": "east_gate",
+          "targetRoomId": "L01_LOW_RING_GATE",
+          "targetDoorId": "west_hub",
+          "kind": "open"
+        },
+        {
+          "doorId": "drain_hatch",
+          "targetRoomId": "F01_DRAIN_SHAFT",
+          "targetDoorId": "top_hub",
+          "kind": "risky_early_access",
+          "note": "DS1 묘지/작은 론도식 초반 고위험 하강 루트"
+        },
+        {
+          "doorId": "west_lift_locked",
+          "targetRoomId": "L08_SHORTCUT_LIFT",
+          "targetDoorId": "hub_exit",
+          "kind": "one_way_shortcut",
+          "unlockedByFlag": "flag_z1_lift_unlocked"
+        },
+        {
+          "doorId": "belltower_ladder",
+          "targetRoomId": "A04_HIGH_VIADUCT",
+          "targetDoorId": "drop_to_belltower",
+          "kind": "one_way_shortcut",
+          "unlockedByFlag": "flag_z4_belltower_ladder_kicked"
+        }
+      ]
+    },
+    {
+      "id": "L01_LOW_RING_GATE",
+      "zone": "OUTER_CAUSEWAY",
+      "elevation": 0,
+      "role": "traversal",
+      "hasGroundingStation": false,
+      "hasRelayAnchor": false,
+      "exits": [
+        {
+          "doorId": "west_hub",
+          "targetRoomId": "H01_BELLWETHER_HUB",
+          "targetDoorId": "east_gate",
+          "kind": "open"
+        },
+        {
+          "doorId": "east_road",
+          "targetRoomId": "L02_RING_ROAD",
+          "targetDoorId": "west_gate",
+          "kind": "open"
+        }
+      ]
+    },
+    {
+      "id": "L02_RING_ROAD",
+      "zone": "OUTER_CAUSEWAY",
+      "elevation": 1,
+      "role": "observation",
+      "hasGroundingStation": false,
+      "hasRelayAnchor": false,
+      "exits": [
+        {
+          "doorId": "west_gate",
+          "targetRoomId": "L01_LOW_RING_GATE",
+          "targetDoorId": "east_road",
+          "kind": "open"
+        },
+        {
+          "doorId": "east_verge",
+          "targetRoomId": "L03_SCANNER_VERGE",
+          "targetDoorId": "west_road",
+          "kind": "open"
+        },
+        {
+          "doorId": "floor_grate_down",
+          "targetRoomId": "S01_SERVICE_TUNNEL",
+          "targetDoorId": "up_to_road",
+          "kind": "optional_pocket"
+        }
+      ]
+    },
+    {
+      "id": "S01_SERVICE_TUNNEL",
+      "zone": "OUTER_CAUSEWAY",
+      "elevation": -1,
+      "role": "optional_dungeon",
+      "hasGroundingStation": false,
+      "hasRelayAnchor": false,
+      "reward": "성좌의 부품(황동 축전구) + 2차 지하 대순환 잠긴 격벽(수몰 지하당 연결)",
+      "exits": [
+        {
+          "doorId": "up_to_road",
+          "targetRoomId": "L02_RING_ROAD",
+          "targetDoorId": "floor_grate_down",
+          "kind": "open"
+        },
+        {
+          "doorId": "flooded_bulkhead",
+          "targetRoomId": "F03_PUMP_CONDUIT",
+          "targetDoorId": "up_to_s01",
+          "kind": "one_way_shortcut",
+          "unlockedByFlag": "flag_z2_drain_sluice_open"
+        }
+      ]
+    },
+    {
+      "id": "L03_SCANNER_VERGE",
+      "zone": "OUTER_CAUSEWAY",
+      "elevation": 1,
+      "role": "combat",
+      "hasGroundingStation": false,
+      "hasRelayAnchor": false,
+      "exits": [
+        {
+          "doorId": "west_road",
+          "targetRoomId": "L02_RING_ROAD",
+          "targetDoorId": "east_verge",
+          "kind": "open"
+        },
+        {
+          "doorId": "east_station",
+          "targetRoomId": "L04_GROUNDING_STATION",
+          "targetDoorId": "west_verge",
+          "kind": "open"
+        },
+        {
+          "doorId": "south_platform9",
+          "targetRoomId": "S03_PLATFORM_NINE",
+          "targetDoorId": "north_verge",
+          "kind": "optional_pocket"
+        }
+      ]
+    },
+    {
+      "id": "S03_PLATFORM_NINE",
+      "zone": "OUTER_CAUSEWAY",
+      "elevation": 0,
+      "role": "optional_dungeon",
+      "hasGroundingStation": false,
+      "hasRelayAnchor": false,
+      "reward": "사이드 퀘스트 '9번 승강장의 목소리' + 성술(성광의 창)",
+      "exits": [
+        {
+          "doorId": "north_verge",
+          "targetRoomId": "L03_SCANNER_VERGE",
+          "targetDoorId": "south_platform9",
+          "kind": "open"
+        }
+      ]
+    },
+    {
+      "id": "L04_GROUNDING_STATION",
+      "zone": "OUTER_CAUSEWAY",
+      "elevation": 2,
+      "role": "checkpoint",
+      "hasGroundingStation": true,
+      "hasRelayAnchor": false,
+      "exits": [
+        {
+          "doorId": "west_verge",
+          "targetRoomId": "L03_SCANNER_VERGE",
+          "targetDoorId": "east_station",
+          "kind": "open"
+        },
+        {
+          "doorId": "east_yard",
+          "targetRoomId": "L05_RELAY_YARD",
+          "targetDoorId": "west_station",
+          "kind": "open"
+        },
+        {
+          "doorId": "substation_pocket",
+          "targetRoomId": "S02_FLOODED_SUBSTATION",
+          "targetDoorId": "return_station",
+          "kind": "optional_pocket"
+        },
+        {
+          "doorId": "lift_mid_stop",
+          "targetRoomId": "L08_SHORTCUT_LIFT",
+          "targetDoorId": "station_mid_stop",
+          "kind": "one_way_shortcut",
+          "unlockedByFlag": "flag_z1_lift_unlocked"
+        }
+      ]
+    },
+    {
+      "id": "S02_FLOODED_SUBSTATION",
+      "zone": "OUTER_CAUSEWAY",
+      "elevation": 1,
+      "role": "optional_dungeon",
+      "hasGroundingStation": false,
+      "hasRelayAnchor": false,
+      "reward": "미니보스(고장 난 성당 종지기 기계) 격파 → 성좌의 부품(금사 도선) + 도체 파편",
+      "exits": [
+        {
+          "doorId": "return_station",
+          "targetRoomId": "L04_GROUNDING_STATION",
+          "targetDoorId": "substation_pocket",
+          "kind": "open"
+        }
+      ]
+    },
+    {
+      "id": "L05_RELAY_YARD",
+      "zone": "OUTER_CAUSEWAY",
+      "elevation": 2,
+      "role": "pressure",
+      "hasGroundingStation": false,
+      "hasRelayAnchor": true,
+      "note": "엘든 링 마리카의 쐐기 역할: 보스방 직전 비상 릴레이 앵커 배치",
+      "exits": [
+        {
+          "doorId": "west_station",
+          "targetRoomId": "L04_GROUNDING_STATION",
+          "targetDoorId": "east_yard",
+          "kind": "open"
+        },
+        {
+          "doorId": "boss_gate",
+          "targetRoomId": "B01_WARDEN_ARENA",
+          "targetDoorId": "west_yard",
+          "kind": "open"
+        }
+      ]
+    },
+    {
+      "id": "B01_WARDEN_ARENA",
+      "zone": "OUTER_CAUSEWAY",
+      "elevation": 2,
+      "role": "boss_arena",
+      "hasGroundingStation": false,
+      "hasRelayAnchor": false,
+      "bossId": "auriel_warden_04",
+      "exits": [
+        {
+          "doorId": "west_yard",
+          "targetRoomId": "L05_RELAY_YARD",
+          "targetDoorId": "boss_gate",
+          "kind": "open"
+        },
+        {
+          "doorId": "east_control",
+          "targetRoomId": "L07_RELAY_CONTROL",
+          "targetDoorId": "west_arena",
+          "kind": "open"
+        }
+      ]
+    },
+    {
+      "id": "L07_RELAY_CONTROL",
+      "zone": "OUTER_CAUSEWAY",
+      "elevation": 2,
+      "role": "narrative_choice",
+      "hasGroundingStation": false,
+      "hasRelayAnchor": false,
+      "exits": [
+        {
+          "doorId": "west_arena",
+          "targetRoomId": "B01_WARDEN_ARENA",
+          "targetDoorId": "east_control",
+          "kind": "open"
+        },
+        {
+          "doorId": "down_lift",
+          "targetRoomId": "L08_SHORTCUT_LIFT",
+          "targetDoorId": "top_control",
+          "kind": "open"
+        },
+        {
+          "doorId": "east_orchard_bridge",
+          "targetRoomId": "G01_ORCHARD_CANOPY",
+          "targetDoorId": "west_control",
+          "kind": "gated_by_ability",
+          "requiredAbility": "relay_spool"
+        }
+      ]
+    },
+    {
+      "id": "L08_SHORTCUT_LIFT",
+      "zone": "OUTER_CAUSEWAY",
+      "elevation": 1,
+      "role": "shortcut",
+      "firelinkMoment": "1차 제사장 엘리베이터 (2정거장 수직 화물 리프트): L07 제어실에서 하강 시 중간 정거장(L04 접지 제단)을 거쳐 최하단 종루 마을 허브(H01) 잠긴 리프트까지 직통 연결",
+      "hasGroundingStation": false,
+      "hasRelayAnchor": false,
+      "exits": [
+        {
+          "doorId": "top_control",
+          "targetRoomId": "L07_RELAY_CONTROL",
+          "targetDoorId": "down_lift",
+          "kind": "open"
+        },
+        {
+          "doorId": "hub_exit",
+          "targetRoomId": "H01_BELLWETHER_HUB",
+          "targetDoorId": "west_lift_locked",
+          "kind": "one_way_shortcut",
+          "unlocksFlag": "flag_z1_lift_unlocked"
+        },
+        {
+          "doorId": "station_mid_stop",
+          "targetRoomId": "L04_GROUNDING_STATION",
+          "targetDoorId": "lift_mid_stop",
+          "kind": "one_way_shortcut",
+          "unlocksFlag": "flag_z1_lift_unlocked"
+        }
+      ]
+    },
+    {
+      "id": "F01_DRAIN_SHAFT",
+      "zone": "SUNKEN_CISTERN",
+      "elevation": -2,
+      "role": "traversal",
+      "hasGroundingStation": false,
+      "hasRelayAnchor": false,
+      "exits": [
+        {
+          "doorId": "top_hub",
+          "targetRoomId": "H01_BELLWETHER_HUB",
+          "targetDoorId": "drain_hatch",
+          "kind": "open"
+        },
+        {
+          "doorId": "deep_conduit",
+          "targetRoomId": "F03_PUMP_CONDUIT",
+          "targetDoorId": "west_shaft",
+          "kind": "open"
+        }
+      ]
+    },
+    {
+      "id": "F03_PUMP_CONDUIT",
+      "zone": "SUNKEN_CISTERN",
+      "elevation": -2,
+      "role": "puzzle",
+      "firelinkMoment": "2차 지하 대순환: 배수 수문 개방 시 Z1 초반 S01 서비스 터널 뒤편 격벽과 직통 연결",
+      "environmentalTwist": "납갑 순례단이 '연옥의 경계석'으로 지키는 고준위 방사능 경고석 ('이곳은 영예의 장소가 아니다')",
+      "hasGroundingStation": true,
+      "hasRelayAnchor": true,
+      "exits": [
+        {
+          "doorId": "west_shaft",
+          "targetRoomId": "F01_DRAIN_SHAFT",
+          "targetDoorId": "deep_conduit",
+          "kind": "open"
+        },
+        {
+          "doorId": "up_to_s01",
+          "targetRoomId": "S01_SERVICE_TUNNEL",
+          "targetDoorId": "flooded_bulkhead",
+          "kind": "one_way_shortcut",
+          "unlocksFlag": "flag_z2_drain_sluice_open"
+        },
+        {
+          "doorId": "east_orchard_roots",
+          "targetRoomId": "G01_ORCHARD_CANOPY",
+          "targetDoorId": "root_pipe",
+          "kind": "open"
+        }
+      ]
+    },
+    {
+      "id": "G01_ORCHARD_CANOPY",
+      "zone": "GLASS_CLOISTER",
+      "elevation": 1,
+      "role": "observation",
+      "hasGroundingStation": true,
+      "hasRelayAnchor": false,
+      "exits": [
+        {
+          "doorId": "west_control",
+          "targetRoomId": "L07_RELAY_CONTROL",
+          "targetDoorId": "east_orchard_bridge",
+          "kind": "open"
+        },
+        {
+          "doorId": "root_pipe",
+          "targetRoomId": "F03_PUMP_CONDUIT",
+          "targetDoorId": "east_orchard_roots",
+          "kind": "open"
+        },
+        {
+          "doorId": "up_meridian",
+          "targetRoomId": "A04_HIGH_VIADUCT",
+          "targetDoorId": "south_orchard",
+          "kind": "open"
+        }
+      ]
+    },
+    {
+      "id": "A04_HIGH_VIADUCT",
+      "zone": "ASH_MERIDIAN",
+      "elevation": 3,
+      "role": "shortcut",
+      "firelinkMoment": "3차 수직 대관통: 잿빛 고원 석조 고가교에서 종루 마을 종탑 위로 사다리를 발로 차 내려 허브 최상단과 직통 연결",
+      "hasGroundingStation": true,
+      "hasRelayAnchor": true,
+      "exits": [
+        {
+          "doorId": "south_orchard",
+          "targetRoomId": "G01_ORCHARD_CANOPY",
+          "targetDoorId": "up_meridian",
+          "kind": "open"
+        },
+        {
+          "doorId": "drop_to_belltower",
+          "targetRoomId": "H01_BELLWETHER_HUB",
+          "targetDoorId": "belltower_ladder",
+          "kind": "one_way_shortcut",
+          "unlocksFlag": "flag_z4_belltower_ladder_kicked"
+        },
+        {
+          "doorId": "ascent_crown",
+          "targetRoomId": "C01_CROWN_DOWNLINK",
+          "targetDoorId": "south_viaduct",
+          "kind": "gated_by_flag",
+          "requiredFlag": "flag_charter_mandates_ready"
+        }
+      ]
+    },
+    {
+      "id": "C01_CROWN_DOWNLINK",
+      "zone": "WHITE_SPIRE",
+      "elevation": 4,
+      "role": "boss_arena",
+      "hasGroundingStation": true,
+      "hasRelayAnchor": true,
+      "bossId": "golden_shepherd_crown",
+      "exits": [
+        {
+          "doorId": "south_viaduct",
+          "targetRoomId": "A04_HIGH_VIADUCT",
+          "targetDoorId": "ascent_crown",
+          "kind": "open"
+        }
+      ]
+    }
+  ]
+}
