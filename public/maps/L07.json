@@ -5685,7 +5685,7 @@
           "id": 7,
           "name": "east_orchard_bridge",
           "rotation": 0,
-          "type": "sealed_gate",
+          "type": "door",
           "visible": true,
           "width": 64,
           "x": 1280,
@@ -5709,12 +5709,12 @@
             {
               "name": "targetDisplayNameKo",
               "type": "string",
-              "value": "유리 수도원 회랑"
+              "value": "유리 수도원 회랑 — 가시 성녀의 온실"
             },
             {
               "name": "kind",
               "type": "string",
-              "value": "sealed_preview"
+              "value": "gated_by_ability"
             },
             {
               "name": "graphKind",
@@ -5729,7 +5729,7 @@
             {
               "name": "sightlineKo",
               "type": "string",
-              "value": "성벽 너머 유리 수도원 회랑(G01)의 유리 온실이 빛난다. [버티컬 슬라이스 봉인 구역]"
+              "value": "아우리엘 격파 시 얻는 중계 권선(Relay Spool)이 있어야 유리 수도원 회랑 교량(G01)을 건널 수 있다."
             },
             {
               "name": "labelKo",
@@ -5741,6 +5741,29 @@
         {
           "height": 72,
           "id": 8,
+          "name": "aurelius_inquisitor",
+          "rotation": 0,
+          "type": "npc",
+          "visible": true,
+          "width": 48,
+          "x": 328,
+          "y": 536,
+          "properties": [
+            {
+              "name": "npcId",
+              "type": "string",
+              "value": "aurelius_inquisitor"
+            },
+            {
+              "name": "labelKo",
+              "type": "string",
+              "value": "대심문관 주교 오렐리우스"
+            }
+          ]
+        },
+        {
+          "height": 72,
+          "id": 9,
           "name": "cassian_unbound",
           "rotation": 0,
           "type": "npc",
@@ -5763,7 +5786,7 @@
         },
         {
           "height": 104,
-          "id": 9,
+          "id": 10,
           "name": "l07_control_console",
           "rotation": 0,
           "type": "l07_console",
@@ -5808,7 +5831,7 @@
     }
   ],
   "nextlayerid": 7,
-  "nextobjectid": 10,
+  "nextobjectid": 11,
   "orientation": "orthogonal",
   "properties": [
     {
@@ -5823,6 +5846,11 @@
     },
     {
       "name": "zone",
+      "type": "string",
+      "value": "OUTER_CAUSEWAY"
+    },
+    {
+      "name": "tilesetZone",
       "type": "string",
       "value": "OUTER_CAUSEWAY"
     },

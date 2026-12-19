@@ -6,12 +6,13 @@ import {
   type VeilState,
 } from '../../domain/combat/VeilBreakSystem';
 import { type AstrolabeTier } from '../../domain/quests/StoryState';
-import { GOTHIC_PALETTE } from '../vfx/GothicTileIndices';
 import {
-  drawAurielDualRig,
-  type GothicVfxManager,
-  type RigAttackPhase,
-} from '../vfx/GothicVfx';
+  getBossAnimKey,
+  getBossTextureKey,
+  GOTHIC_PALETTE,
+} from '../vfx/GothicTileIndices';
+import { type GothicVfxManager } from '../vfx/GothicVfx';
+import { applyPhaser4LightingSafe } from '../vfx/ParallaxLighting';
 import { type GothicAudioEngine } from '../../infrastructure/audio/GothicAudioEngine';
 import enemiesData from '../../data/enemies/vertical-slice-enemies.json';
 
@@ -94,7 +95,12 @@ export interface BossHudState {
   readonly isAlive: boolean;
 }
 
+export interface BossStepOptions {
+  readonly playerProtectedInSanctuary?: boolean;
+}
+
 export interface AurielBossAIOptions {
+  readonly bossId?: string;
   readonly x: number;
   readonly y: number;
   readonly conduitRails?: readonly Phaser.Geom.Rectangle[];
@@ -106,23 +112,22 @@ export interface AurielBossAIOptions {
   readonly onDefeated?: (boss: AurielBossAI, residueDrop: number) => void;
 }
 
-const AURIEL_DEF: BossData =
-  enemiesData.bosses.find((b) => b.id === 'auriel_warden_04') ?? enemiesData.bosses[0]!;
-
+const BOSSES: readonly BossData[] = enemiesData.bosses;
 const BOSS_BODY_W = 56;
 const BOSS_BODY_H = 112;
+const BOSS_SPRITE_SIZE = 160;
+const BOSS_ORIGIN_Y = 0.92;
 const VEIL_BREAK_STUN_TICKS = 54;
 const POSTURE_STAGGER_TICKS = 135;
 const PARRY_STAGGER_TICKS = 96;
 const PHASE2_ROAR_TICKS = 50;
 
 export class AurielBossAI {
-  public readonly id: string = AURIEL_DEF.id;
-  public readonly def: BossData = AURIEL_DEF;
+  public readonly id: string;
+  public readonly def: BossData;
   public readonly sprite: Phaser.Physics.Arcade.Sprite;
 
   private readonly scene: Phaser.Scene;
-  private readonly rigGraphics: Phaser.GameObjects.Graphics;
   private readonly railGraphics: Phaser.GameObjects.Graphics;
   private readonly vfx?: GothicVfxManager;
   private readonly audio?: GothicAudioEngine;
@@ -135,11 +140,12 @@ export class AurielBossAI {
   private phase: 1 | 2 = 1;
   private facing: 1 | -1 = -1;
 
-  private hp: number = AURIEL_DEF.maxHp;
-  private posture: number = AURIEL_DEF.maxPosture;
+  private hp: number;
+  private posture: number;
   private veil: VeilState;
   private firstVeilBreakFired = false;
 
+  private readonly specialAttack: BossAttackData | undefined;
   private activeAttack: BossAttackData | null = null;
   private attackFrame = 0;
   private attackSwingSeq = 0;
@@ -150,8 +156,10 @@ export class AurielBossAI {
   private pendingRailSurgeTick: BossRailSurgeTick | null = null;
 
   private stateTimerTicks = 0;
+  private riposteConsumed = false;
   private hurtFlashTicks = 0;
   private engaged = false;
+  private currentAnimKey = '';
 
   private readonly hurtboxScratch = new Phaser.Geom.Rectangle(0, 0, BOSS_BODY_W, BOSS_BODY_H);
   private readonly attackHitboxScratch = new Phaser.Geom.Rectangle(0, 0, 0, 0);
@@ -159,39 +167,52 @@ export class AurielBossAI {
 
   constructor(scene: Phaser.Scene, options: AurielBossAIOptions) {
     this.scene = scene;
+    const requestedId = options.bossId ?? 'auriel_warden_04';
+    const def = BOSSES.find((b) => b.id === requestedId) ?? BOSSES[0]!;
+    this.def = def;
+    this.id = def.id;
+    this.specialAttack = def.attacks.find(
+      (a) => a.tickIntervalFrames !== undefined || a.phaseMin >= 2,
+    );
+
     this.vfx = options.vfx;
     this.audio = options.audio;
     this.onFirstVeilBreakCallback = options.onFirstVeilBreak;
     this.onPhase2StartCallback = options.onPhase2Start;
     this.onDefeatedCallback = options.onDefeated;
 
+    this.hp = def.maxHp;
+    this.posture = def.maxPosture;
     this.veil = createVeilState(
-      AURIEL_DEF.maxVeil,
-      Math.round(AURIEL_DEF.veilBrokenDurationSec * 60),
-      Math.round(AURIEL_DEF.disruptionResistanceCooldownSec * 60),
+      def.maxVeil,
+      Math.round(def.veilBrokenDurationSec * 60),
+      Math.round(def.disruptionResistanceCooldownSec * 60),
     );
 
-    if (!scene.textures.exists('__auriel_hitbox__')) {
-      const g = scene.make.graphics({ x: 0, y: 0 }, false);
-      g.fillStyle(0xffffff, 1).fillRect(0, 0, BOSS_BODY_W, BOSS_BODY_H);
-      g.generateTexture('__auriel_hitbox__', BOSS_BODY_W, BOSS_BODY_H);
-      g.destroy();
-    }
+    const texKey = getBossTextureKey(def.id);
+    const spriteTex = scene.textures.exists(texKey) ? texKey : '__missing__';
 
-    this.sprite = scene.physics.add.sprite(options.x, options.y, '__auriel_hitbox__');
-    this.sprite.setVisible(false);
+    this.sprite = scene.physics.add.sprite(options.x, options.y, spriteTex);
+    this.sprite.setOrigin(0.5, BOSS_ORIGIN_Y);
+    this.sprite.setDepth(options.depth ?? 24);
     this.sprite.setCollideWorldBounds(true);
     this.sprite.setDragX(1100);
-    this.getBody().setSize(BOSS_BODY_W, BOSS_BODY_H);
+
+    const body = this.getBody();
+    body.setSize(BOSS_BODY_W, BOSS_BODY_H);
+    body.setOffset(
+      (BOSS_SPRITE_SIZE - BOSS_BODY_W) * 0.5,
+      BOSS_SPRITE_SIZE * BOSS_ORIGIN_Y - BOSS_BODY_H,
+    );
+
+    applyPhaser4LightingSafe(scene, this.sprite, true);
 
     this.conduitRails =
       options.conduitRails && options.conduitRails.length > 0
         ? options.conduitRails
-        : [new Phaser.Geom.Rectangle(options.x - 360, options.y + BOSS_BODY_H / 2 - 14, 720, 20)];
+        : [new Phaser.Geom.Rectangle(options.x - 360, options.y - 14, 720, 20)];
 
-    const depth = options.depth ?? 24;
-    this.railGraphics = scene.add.graphics().setDepth(depth - 2);
-    this.rigGraphics = scene.add.graphics().setDepth(depth);
+    this.railGraphics = scene.add.graphics().setDepth((options.depth ?? 24) - 2);
   }
 
   public getBody(): Phaser.Physics.Arcade.Body {
@@ -224,10 +245,21 @@ export class AurielBossAI {
     return this.state === 'staggered' || this.state === 'veil_stunned';
   }
 
+  public isRiposteVulnerable(): boolean {
+    return this.isAlive() && this.isStaggered() && !this.riposteConsumed;
+  }
+
+  public consumeRiposteVulnerability(): void {
+    if (!this.isAlive()) return;
+    this.riposteConsumed = true;
+    this.posture = this.def.maxPosture;
+    this.stateTimerTicks = Math.min(this.stateTimerTicks, 24);
+  }
+
   public isRailSurgeActive(): boolean {
     return (
       (this.state === 'telegraph' || this.state === 'attack') &&
-      this.activeAttack?.id === 'hallowed_rail_surge'
+      Boolean(this.activeAttack && (this.activeAttack.tickIntervalFrames !== undefined || this.activeAttack.id === this.specialAttack?.id))
     );
   }
 
@@ -269,17 +301,21 @@ export class AurielBossAI {
       !this.isAlive() ||
       this.state !== 'attack' ||
       !this.activeAttack ||
-      this.activeAttack.id === 'hallowed_rail_surge'
+      this.activeAttack.tickIntervalFrames !== undefined
     ) {
       return null;
     }
 
+    const body = this.getBody();
     const reach = this.activeAttack.rangePx;
-    const isSlam = this.activeAttack.id === 'judgment_gate_slam';
+    const isSlam =
+      this.activeAttack.id.includes('slam') ||
+      this.activeAttack.id.includes('skyfall') ||
+      this.activeAttack.id.includes('cleave');
     const w = isSlam ? reach * 1.15 : reach;
     const cx = this.sprite.x + this.facing * Math.round(reach * 0.48);
-    const topY = isSlam ? this.sprite.y - 36 : this.sprite.y - 44;
-    const h = isSlam ? 92 : 76;
+    const topY = isSlam ? body.center.y - 44 : body.center.y - 38;
+    const h = isSlam ? 96 : 76;
     this.attackHitboxScratch.setTo(cx - w / 2, topY, w, h);
 
     return {
@@ -296,12 +332,16 @@ export class AurielBossAI {
     return out;
   }
 
-  public stepTick(playerX: number, playerY: number, timeSec: number): void {
+  public stepTick(
+    playerX: number,
+    playerY: number,
+    timeSec: number,
+    options: BossStepOptions = {},
+  ): void {
     if (this.destroyed) return;
     this.pendingRailSurgeTick = null;
 
     if (this.state === 'dead') {
-      this.rigGraphics.clear();
       this.railGraphics.clear();
       return;
     }
@@ -311,18 +351,24 @@ export class AurielBossAI {
     if (this.attackCooldownTicks > 0) this.attackCooldownTicks -= 1;
     if (this.railSurgeCooldownTicks > 0) this.railSurgeCooldownTicks -= 1;
 
-    // Trigger Phase 2 transition once HP <= 40%
-    if (this.phase === 1 && this.hp <= Math.round(this.def.maxHp * this.def.phase2HpRatio)) {
+    if (
+      this.phase === 1 &&
+      this.isAlive() &&
+      this.hp <= Math.round(this.def.maxHp * this.def.phase2HpRatio) &&
+      this.state !== 'staggered' &&
+      this.state !== 'veil_stunned'
+    ) {
       this.triggerPhase2Transition();
     }
 
+    const body = this.getBody();
     const dx = playerX - this.sprite.x;
-    const dist = Math.hypot(dx, playerY - this.sprite.y);
+    const dist = Math.hypot(dx, playerY - body.center.y);
 
     switch (this.state) {
       case 'dormant': {
         this.sprite.setVelocityX(0);
-        if (dist <= this.def.aggroRangePx) {
+        if (!options.playerProtectedInSanctuary && dist <= this.def.aggroRangePx) {
           this.engaged = true;
           this.state = 'chase';
           this.audio?.playBellToll(0.82);
@@ -334,10 +380,8 @@ export class AurielBossAI {
         this.sprite.setVelocityX(0);
         this.stateTimerTicks -= 1;
         if (this.stateTimerTicks <= 0) {
-          // Immediately open Phase 2 with signature Hallowed Rail Surge!
-          const surge = this.def.attacks.find((a) => a.id === 'hallowed_rail_surge');
-          if (surge) {
-            this.startAttack(surge);
+          if (this.specialAttack) {
+            this.startAttack(this.specialAttack);
           } else {
             this.state = 'chase';
           }
@@ -353,6 +397,7 @@ export class AurielBossAI {
           if (this.state === 'staggered') {
             this.posture = this.def.maxPosture;
           }
+          this.riposteConsumed = false;
           this.state = 'chase';
           this.attackCooldownTicks = 24;
         }
@@ -369,11 +414,12 @@ export class AurielBossAI {
             this.startAttack(chosen);
             break;
           }
-        } else if (this.attackCooldownTicks === 0 && this.veil.isBroken && dist <= 150) {
-          // While exposed (Veil Broken), angelic patterns are disabled; only basic defensive thrust if cornered
-          const thrust = this.def.attacks.find((a) => a.id === 'sanctified_thrust');
-          if (thrust) {
-            this.startAttack(thrust);
+        } else if (this.attackCooldownTicks === 0 && this.veil.isBroken && dist <= 160) {
+          const basic =
+            this.def.attacks.find((a) => a.phaseMin <= 1 && a.tickIntervalFrames === undefined) ??
+            this.def.attacks[0];
+          if (basic) {
+            this.startAttack(basic);
             break;
           }
         }
@@ -394,29 +440,32 @@ export class AurielBossAI {
           break;
         }
         const atk = this.activeAttack;
-        const phase = getAttackPhase(atk, this.attackFrame);
+        const atkPhase = getAttackPhase(atk, this.attackFrame);
+        const isSlam =
+          atk.id.includes('slam') || atk.id.includes('skyfall') || atk.id.includes('cleave');
+        const isLunge =
+          atk.id.includes('thrust') || atk.id.includes('sweep') || atk.id.includes('lash');
+        const isSpecial =
+          atk.tickIntervalFrames !== undefined || atk.id === this.specialAttack?.id;
 
-        if (phase === 'startup') {
+        if (atkPhase === 'startup') {
           this.state = 'telegraph';
           if (this.attackFrame < 12) {
             this.facing = dx >= 0 ? 1 : -1;
           }
-          if (atk.id === 'judgment_gate_slam' && this.attackFrame === Math.floor(atk.startupFrames * 0.45)) {
-            // Leap upward toward player before crashing down
+          if (isSlam && this.attackFrame === Math.floor(atk.startupFrames * 0.45)) {
             this.sprite.setVelocity(this.facing * 240, -340);
           } else {
             this.sprite.setVelocityX(0);
           }
-        } else if (phase === 'active') {
+        } else if (atkPhase === 'active') {
           this.state = 'attack';
-          if (atk.id === 'sanctified_thrust' && this.attackFrame === atk.startupFrames) {
+          if (isLunge && this.attackFrame === atk.startupFrames) {
             this.sprite.setVelocityX(this.facing * 420);
-          } else if (atk.id === 'judgment_gate_slam' && this.attackFrame === atk.startupFrames) {
+          } else if (isSlam && this.attackFrame === atk.startupFrames) {
             this.sprite.setVelocityY(480);
-            if (this.scene.cameras.main) {
-              this.scene.cameras.main.shake(140, 0.0045);
-            }
-          } else if (atk.id === 'hallowed_rail_surge') {
+            this.vfx?.shakeCamera(140, 0.0045);
+          } else if (isSpecial) {
             this.sprite.setVelocityX(0);
             const activeElapsed = this.attackFrame - atk.startupFrames;
             const interval = atk.tickIntervalFrames ?? 18;
@@ -428,17 +477,18 @@ export class AurielBossAI {
                 rails: this.conduitRails,
                 sourceX: this.sprite.x,
               };
+              this.emitBossSpecialVfx();
             }
           }
-        } else if (phase === 'recovery') {
+        } else if (atkPhase === 'recovery') {
           this.state = 'recover';
           this.sprite.setVelocityX(0);
         }
 
         this.attackFrame += 1;
         if (this.attackFrame >= getTotalAttackFrames(atk)) {
-          if (atk.id === 'hallowed_rail_surge') {
-            this.railSurgeCooldownTicks = 300; // 5s cooldown between surges
+          if (isSpecial) {
+            this.railSurgeCooldownTicks = 300;
           }
           this.activeAttack = null;
           this.attackFrame = 0;
@@ -450,20 +500,37 @@ export class AurielBossAI {
     }
 
     this.drawRailVisuals(timeSec);
-    this.drawBossVisuals(timeSec);
+    this.updateSpritePresentation(timeSec);
+  }
+
+  private emitBossSpecialVfx(): void {
+    const body = this.getBody();
+    if (this.id === 'drainer_02') {
+      this.vfx?.triggerRiteEffect('rite_cistern_ward', this.sprite.x, body.center.y, this.facing, {
+        aoeRadiusPx: 170,
+      });
+    } else if (this.id === 'orchard_prime') {
+      this.vfx?.triggerRiteEffect('rite_sunburst_cleave', this.sprite.x, body.center.y, this.facing, {
+        aoeRadiusPx: 180,
+      });
+    } else if (this.id === 'vigil_nexus' || this.id === 'golden_shepherd_crown') {
+      this.vfx?.triggerRiteEffect('rite_abyssal_choir', this.sprite.x, body.center.y, this.facing, {
+        aoeRadiusPx: 210,
+      });
+    }
   }
 
   private chooseAttack(distToPlayer: number): BossAttackData | null {
-    // Phase 2 prioritizes Hallowed Rail Surge whenever off cooldown
-    if (this.phase === 2 && this.railSurgeCooldownTicks === 0 && distToPlayer <= 440) {
-      const surge = this.def.attacks.find((a) => a.id === 'hallowed_rail_surge');
-      if (surge) return surge;
+    if (this.phase === 2 && this.specialAttack && this.railSurgeCooldownTicks === 0 && distToPlayer <= 460) {
+      return this.specialAttack;
     }
 
-    const meleePool = this.def.attacks.filter((a) => a.id !== 'hallowed_rail_surge' && a.phaseMin <= this.phase);
+    const meleePool = this.def.attacks.filter(
+      (a) => a.id !== this.specialAttack?.id && a.phaseMin <= this.phase,
+    );
     if (meleePool.length === 0) return null;
 
-    if (distToPlayer <= 175) {
+    if (distToPlayer <= Math.max(175, this.def.attackRangePx + 20)) {
       const chosen = meleePool[this.patternCursor % meleePool.length]!;
       this.patternCursor += 1;
       return chosen;
@@ -489,19 +556,13 @@ export class AurielBossAI {
     this.railSurgeCooldownTicks = 0;
     this.sprite.setVelocity(0, 0);
     this.audio?.playBossPhase2();
-    this.vfx?.triggerRiteEffect('aoe_shatter', this.sprite.x, this.sprite.y - 24, this.facing, {
+    this.vfx?.triggerRiteEffect('aoe_shatter', this.sprite.x, this.getBody().center.y - 12, this.facing, {
       aoeRadiusPx: 185,
     });
-    if (this.scene.cameras.main) {
-      this.scene.cameras.main.shake(320, 0.009);
-    }
+    this.vfx?.shakeCamera(320, 0.009);
     this.onPhase2StartCallback?.();
   }
 
-  /**
-   * Immediately cancels Phase 2 Hallowed Rail Surge when struck by Bell Pulse or interruptible Rite,
-   * opening a massive 150-frame (2.5s) stagger / riposte vulnerability!
-   */
   public interruptRailSurge(): boolean {
     if (!this.isAlive() || !this.isInterruptibleCasting()) return false;
     const staggerFrames = this.activeAttack?.pulseInterruptStaggerFrames ?? 150;
@@ -510,9 +571,10 @@ export class AurielBossAI {
     this.railSurgeCooldownTicks = 360;
     this.state = 'staggered';
     this.stateTimerTicks = Math.max(this.stateTimerTicks, staggerFrames);
+    this.riposteConsumed = false;
     this.sprite.setVelocity(0, 0);
     this.audio?.playDeflect();
-    this.vfx?.triggerParryRing(this.sprite.x, this.sprite.y - 30);
+    this.vfx?.triggerParryRing(this.sprite.x, this.getBody().center.y - 16);
     return true;
   }
 
@@ -540,6 +602,7 @@ export class AurielBossAI {
       this.attackFrame = 0;
       this.state = 'staggered';
       this.stateTimerTicks = Math.max(this.stateTimerTicks, POSTURE_STAGGER_TICKS);
+      this.riposteConsumed = false;
       this.sprite.setVelocityX(0);
     }
 
@@ -563,6 +626,7 @@ export class AurielBossAI {
     this.attackFrame = 0;
     this.state = 'staggered';
     this.stateTimerTicks = Math.max(this.stateTimerTicks, PARRY_STAGGER_TICKS);
+    this.riposteConsumed = false;
     this.sprite.setVelocityX(0);
   }
 
@@ -571,9 +635,10 @@ export class AurielBossAI {
     this.attackFrame = 0;
     this.state = 'veil_stunned';
     this.stateTimerTicks = VEIL_BREAK_STUN_TICKS;
+    this.riposteConsumed = false;
     this.sprite.setVelocity(0, 0);
 
-    this.vfx?.triggerVeilBreakBurst(this.sprite.x, this.sprite.y - 36, {
+    this.vfx?.triggerVeilBreakBurst(this.sprite.x, this.getBody().center.y - 24, {
       isBoss: true,
       shardCount: 34,
       shakeCamera: true,
@@ -589,11 +654,30 @@ export class AurielBossAI {
   private die(): void {
     this.state = 'dead';
     this.activeAttack = null;
+    const body = this.getBody();
+    const burstY = body.center.y - 20;
+    body.enable = false;
     this.sprite.setVelocity(0, 0);
-    this.sprite.disableBody(true, true);
-    this.rigGraphics.clear();
     this.railGraphics.clear();
-    this.vfx?.triggerVeilBreakBurst(this.sprite.x, this.sprite.y - 40, {
+
+    const deathKey = getBossAnimKey(this.id, 'death');
+    if (this.scene.anims.exists(deathKey)) {
+      this.sprite.play(deathKey, true);
+      this.currentAnimKey = deathKey;
+    }
+    this.scene.tweens.add({
+      targets: this.sprite,
+      alpha: 0,
+      duration: 650,
+      delay: 260,
+      onComplete: () => {
+        if (!this.destroyed && this.sprite.scene) {
+          this.sprite.setVisible(false);
+        }
+      },
+    });
+
+    this.vfx?.triggerVeilBreakBurst(this.sprite.x, burstY, {
       isBoss: true,
       shardCount: 44,
       shakeCamera: true,
@@ -609,7 +693,14 @@ export class AurielBossAI {
 
     const isActive = this.state === 'attack';
     const pulse = 0.55 + 0.45 * Math.sin(timeSec * (isActive ? 34 : 18));
-    const fillCol = isActive ? GOTHIC_PALETTE.telemetryCyan : GOTHIC_PALETTE.radiantGold;
+    const fillCol =
+      this.id === 'drainer_02'
+        ? GOTHIC_PALETTE.crimsonHazard
+        : this.id === 'golden_shepherd_crown'
+          ? GOTHIC_PALETTE.radiantGold
+          : isActive
+            ? GOTHIC_PALETTE.telemetryCyan
+            : GOTHIC_PALETTE.radiantGold;
     const edgeCol = isActive ? GOTHIC_PALETTE.telemetryCyanBright : GOTHIC_PALETTE.crimsonHazard;
 
     for (const rail of this.conduitRails) {
@@ -618,73 +709,86 @@ export class AurielBossAI {
       g.lineStyle(isActive ? 3 : 2, edgeCol, 0.85 * pulse);
       g.lineBetween(rail.x, rail.y, rail.right, rail.y);
       if (isActive) {
-        // Arcing electric discharge spikes along brass floor conduit
         const steps = Math.max(4, Math.floor(rail.width / 48));
         g.lineStyle(2, 0xffffff, 0.8 * pulse);
         for (let i = 0; i < steps; i += 1) {
           const sx = rail.x + (i + 0.5) * (rail.width / steps);
           const spikeH = 18 + ((i * 19 + Math.floor(timeSec * 30)) % 22);
-          g.lineBetween(sx, rail.y, sx + ((i % 2 === 0 ? 1 : -1) * 7), rail.y - spikeH);
+          g.lineBetween(sx, rail.y, sx + (i % 2 === 0 ? 1 : -1) * 7, rail.y - spikeH);
         }
       }
     }
   }
 
-  private drawBossVisuals(timeSec: number): void {
-    const g = this.rigGraphics;
-    g.clear();
-    const body = this.getBody();
-
-    let rigPhase: RigAttackPhase = 'none';
-    let rigProgress = 0;
-    if (this.activeAttack) {
-      if (this.state === 'telegraph') {
-        rigPhase = 'startup';
-        rigProgress = this.activeAttack.startupFrames > 0 ? this.attackFrame / this.activeAttack.startupFrames : 1;
-      } else if (this.state === 'attack') {
-        rigPhase = 'active';
-        rigProgress =
-          this.activeAttack.activeFrames > 0
-            ? (this.attackFrame - this.activeAttack.startupFrames) / this.activeAttack.activeFrames
-            : 1;
-      } else if (this.state === 'recover') {
-        rigPhase = 'recovery';
-        rigProgress =
-          this.activeAttack.recoveryFrames > 0
-            ? (this.attackFrame - this.activeAttack.startupFrames - this.activeAttack.activeFrames) /
-              this.activeAttack.recoveryFrames
-            : 1;
+  private resolveDesiredAnim(): string {
+    if (this.state === 'dead') return 'death';
+    if (this.state === 'phase2_transition') return 'phase2_roar';
+    if (this.state === 'veil_stunned' || (this.isStaggered() && this.veil.isBroken)) {
+      return 'veil_broken';
+    }
+    if (this.isStaggered()) return 'stagger';
+    if (this.state === 'telegraph') {
+      return this.veil.isBroken ? 'veil_broken' : 'telegraph';
+    }
+    if (this.state === 'attack') {
+      if (this.veil.isBroken) return 'veil_broken_attack';
+      if (this.activeAttack?.tickIntervalFrames !== undefined || this.activeAttack?.phaseMin === 2) {
+        return 'attack_special';
       }
+      return 'attack_melee';
+    }
+    if (this.veil.isBroken) return 'veil_broken';
+    if (this.state === 'chase' && Math.abs(this.getBody().velocity.x) > 16) {
+      return 'move';
+    }
+    return 'idle';
+  }
+
+  private updateSpritePresentation(timeSec: number): void {
+    this.sprite.setFlipX(this.facing === -1);
+
+    if (this.hurtFlashTicks > 0) {
+      this.sprite.setTint(0xff9aa6);
+    } else if (this.state === 'phase2_transition') {
+      this.sprite.setTint(0xfde047);
+    } else if (this.veil.isBroken) {
+      const pulse = 0.5 + 0.5 * Math.sin(timeSec * 14);
+      this.sprite.setTint(pulse > 0.5 ? 0xe0f7ff : 0x8be9fd);
+    } else if (this.isStaggered()) {
+      const pulse = 0.5 + 0.5 * Math.sin(timeSec * 14);
+      this.sprite.setTint(pulse > 0.5 ? 0xfde68a : 0x93c5fd);
+    } else if (this.state === 'telegraph') {
+      this.sprite.setTint(0xfbbf24);
+    } else {
+      this.sprite.clearTint();
     }
 
-    drawAurielDualRig(g, {
-      x: this.sprite.x,
-      y: body.bottom,
-      facing: this.facing,
-      timeSec,
-      veilRatio: this.veil.currentIntegrity / this.veil.maxIntegrity,
-      veilBroken: this.veil.isBroken,
-      phase: this.phase,
-      attackId: this.activeAttack?.id ?? null,
-      attackPhase: rigPhase,
-      attackProgress: rigProgress,
-      isStaggered: this.isStaggered(),
-      isHurt: this.hurtFlashTicks > 0,
-      anchor: 'bottom',
-      scale: 1.05,
-    });
+    const animName = this.resolveDesiredAnim();
+    const animKey = getBossAnimKey(this.id, animName);
+    if (this.currentAnimKey !== animKey) {
+      if (this.scene.anims.exists(animKey)) {
+        this.sprite.play(animKey, true);
+        this.currentAnimKey = animKey;
+      } else {
+        const fallback = getBossAnimKey(this.id, 'idle');
+        if (this.scene.anims.exists(fallback)) {
+          this.sprite.play(fallback, true);
+          this.currentAnimKey = fallback;
+        }
+      }
+    }
   }
 
   public getBossHudState(astrolabeTier: AstrolabeTier): BossHudState {
     const revealed = astrolabeTier >= 2 || this.veil.isBroken;
     return {
       id: this.id,
-      name: revealed ? 'WARDEN-04 · 성문의 수호천사' : '성문의 수호천사, 아우리엘',
+      name: revealed ? this.def.techName : this.def.mythName,
       subtitle: revealed
-        ? '출입 통제·안전 검사 장치 [외피 노출]'
+        ? `${this.def.mythName} [외피 노출]`
         : this.phase === 2
-          ? '대성문의 심판자 · 제2위상'
-          : '외곽 성벽로의 대천사',
+          ? '제2위상 각성'
+          : '수호 위계',
       hp: this.hp,
       maxHp: this.def.maxHp,
       posture: this.posture,
@@ -704,7 +808,6 @@ export class AurielBossAI {
   public destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
-    this.rigGraphics.destroy();
     this.railGraphics.destroy();
     this.sprite.destroy();
   }

@@ -1,5 +1,9 @@
 import Phaser from 'phaser';
-import { GOTHIC_PALETTE } from './GothicTileIndices';
+import {
+  GOTHIC_PALETTE,
+  PARALLAX_BG_ASSETS,
+  resolveZoneParallaxSlug,
+} from './GothicTileIndices';
 
 export type ParallaxSkyStage = 'grace' | 'gaze' | 'pruning';
 export type AstrolabeVisualTier = 0 | 1 | 2 | 3;
@@ -25,6 +29,7 @@ export interface ParallaxLightingConfig {
   playerLightRadius?: number;
   playerLightIntensity?: number;
   indoor?: boolean;
+  zone?: string;
 }
 
 export interface ParallaxUpdateState {
@@ -86,32 +91,32 @@ export function applyPhaser4LightingSafe<T extends LightableTarget>(
 }
 
 /**
- * 5-Layer 2.5D Dark Medieval Gothic Parallax, Phaser 4 Lights2D, and SkyAlert Weather Controller.
+ * 6-Zone Multi-Layer 2.5D Dark Medieval Gothic Parallax, Phaser 4 Lights2D, and SkyAlert Controller.
  *
  * Depth layout:
- * - Layer 0 (scroll 0.03, depth -90): Storm-lit obsidian sky, distant Golden Seraph silhouette,
- *   concentric orbital ring, distant White Spire citadel, Tier 2/3 cyan telemetry wireframe shift.
- * - Layer 1 (scroll 0.14, depth -70): Distant gothic flying buttresses & belltower silhouettes.
- * - Layer 2 (scroll 0.35, depth -50): Midground cathedral nave arches & volumetric stained-glass shafts.
- * - Layer 3 (scroll 1.00, Phaser 4 Lights2D): Dynamic point lights (warm torches/altars + player lantern)
- *   over normal-mapped world tilemaps and sprites.
- * - Layer 4 (scroll 1.22, depth 45): Dark foreground hanging iron chains & cathedral pillar framing.
- * - Weather overlay (depth 50): Dynamic SkyAlert (`grace` ash embers, `gaze` storm rain + lightning,
- *   `pruning` crimson atmospheric haze + orbital target laser telegraph & blinding thermal column).
+ * - Sky (`bg_<zone>_sky` Image, depth -95, scroll 0): Zone horizon key backdrop.
+ * - Far (`bg_<zone>_far` TileSprite, depth -75, scroll 0.14): Distant buttresses & towers.
+ * - Mid (`bg_<zone>_mid` TileSprite, depth -55, scroll 0.35): Midground arches & structures.
+ * - World + Lights2D (depth 0..38): Normal-mapped tilemaps & sprites with dynamic point lights.
+ * - Foreground framing (depth 45, scroll 1.22): Subtle dark cathedral framing chains/pillars.
+ * - Weather & Orbital Beam (depth 48..50): SkyAlert ash/storm rain/lightning + crimson orbital beam.
  */
 export class ParallaxLightingController {
   private readonly scene: Phaser.Scene;
   private worldWidth: number;
-  private worldHeight: number;
   private indoor: boolean;
+  private zoneSlug: string;
 
-  private readonly viewW: number;
-  private readonly viewH: number;
+  private viewW: number;
+  private viewH: number;
 
-  // Layer 0..2 & 4 graphics objects
-  private readonly layer0Sky: Phaser.GameObjects.Graphics;
-  private readonly layer1Buttress: Phaser.GameObjects.Graphics;
-  private readonly layer2Nave: Phaser.GameObjects.Graphics;
+  // Texture-backed 6-zone parallax layers + framing/weather overlays
+  private skyImage: Phaser.GameObjects.Image | null = null;
+  private farTile: Phaser.GameObjects.TileSprite | null = null;
+  private midTile: Phaser.GameObjects.TileSprite | null = null;
+  private farTileScaleX = 1;
+  private midTileScaleX = 1;
+
   private readonly layer4Foreground: Phaser.GameObjects.Graphics;
   private readonly weatherLayer: Phaser.GameObjects.Graphics;
   private readonly beamLayer: Phaser.GameObjects.Graphics;
@@ -125,12 +130,10 @@ export class ParallaxLightingController {
 
   // Visual state
   private astrolabeTier: AstrolabeVisualTier = 0;
-  private telemetryBlend = 0;
   private skyStage: ParallaxSkyStage = 'grace';
   private orbitalBeamActive = false;
   private beamTelegraphRatio = 0;
-  private beamWorldX = 640;
-  private customBeamX = false;
+  private reduceShake = false;
   private playerPos = new Phaser.Math.Vector2(220, 560);
 
   // Weather simulation state
@@ -147,24 +150,16 @@ export class ParallaxLightingController {
     this.viewW = scene.scale.width || 1280;
     this.viewH = scene.scale.height || 720;
     this.worldWidth = Math.max(this.viewW, config.worldWidth ?? this.viewW * 2);
-    this.worldHeight = Math.max(this.viewH, config.worldHeight ?? this.viewH);
     this.indoor = config.indoor ?? false;
-    this.beamWorldX = this.viewW * 0.55;
+    this.zoneSlug = resolveZoneParallaxSlug(config.zone ?? 'BELLWETHER');
 
-    // Layer 0: Scroll 0.03 — Sky + Golden Seraph + White Spire (screen-anchored subtle parallax)
-    this.layer0Sky = scene.add.graphics().setDepth(-90).setScrollFactor(0.03, 0.02);
+    this.createOrUpdateParallaxSprites(this.zoneSlug);
 
-    // Layer 1: Scroll 0.14 — Distant gothic flying buttresses & belltowers
-    this.layer1Buttress = scene.add.graphics().setDepth(-70).setScrollFactor(0.14, 0.08);
-
-    // Layer 2: Scroll 0.35 — Midground cathedral nave arches & glowing stained-glass light shafts
-    this.layer2Nave = scene.add.graphics().setDepth(-50).setScrollFactor(0.35, 0.2);
-
-    // Layer 4: Scroll 1.22 — Foreground hanging iron chains & dark cathedral pillar edges
+    // Layer 4: Foreground dark cathedral chains & silhouettes
     this.layer4Foreground = scene.add.graphics().setDepth(45).setScrollFactor(1.22, 1.04);
 
-    // Dynamic Weather & Orbital Beam layers
-    this.beamLayer = scene.add.graphics().setDepth(48).setScrollFactor(1, 1);
+    // Dynamic Weather & Full-Sky Atmospheric Bloom layers (HazardController renders the authoritative beam/reticle)
+    this.beamLayer = scene.add.graphics().setDepth(48).setScrollFactor(0, 0);
     this.weatherLayer = scene.add.graphics().setDepth(50).setScrollFactor(0, 0);
 
     // Layer 3: Phaser 4.3 WebGL Lights2D (with safe Canvas degradation)
@@ -196,19 +191,157 @@ export class ParallaxLightingController {
         );
       }
     } else {
-      // Graceful Canvas fallback: subtle additive lantern halo circle
       this.playerLanternGlow = scene.add
         .circle(this.playerPos.x, this.playerPos.y - 28, 44, GOTHIC_PALETTE.amberTorch, 0.08)
         .setDepth(18);
     }
 
     this.initWeatherPools();
-    this.rebuildStaticParallaxGeometry();
-    this.redrawLayer0Sky(0);
+    this.applyAtmosphericTints();
+    this.drawLayer4ForegroundSilhouettes(0);
 
+    scene.scale.on(Phaser.Scale.Events.RESIZE, this.handleScaleResize, this);
     scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.destroy();
     });
+  }
+
+  private handleScaleResize = (gameSize?: Phaser.Structs.Size): void => {
+    if (this.destroyed) return;
+    const nextW = Math.max(1, Math.round(gameSize?.width ?? this.scene.scale.width ?? 1280));
+    const nextH = Math.max(1, Math.round(gameSize?.height ?? this.scene.scale.height ?? 720));
+    this.viewW = nextW;
+    this.viewH = nextH;
+    this.worldWidth = Math.max(this.viewW, this.worldWidth);
+
+    this.layoutParallaxSprites();
+
+    for (const e of this.embers) {
+      e.x = ((e.x % this.viewW) + this.viewW) % this.viewW;
+      e.y = ((e.y % this.viewH) + this.viewH) % this.viewH;
+    }
+    const rainSpan = this.viewW + 220;
+    for (const drop of this.rainDrops) {
+      drop.x = ((drop.x % rainSpan) + rainSpan) % rainSpan;
+      drop.y = ((drop.y % this.viewH) + this.viewH) % this.viewH;
+    }
+
+    this.weatherLayer.clear();
+    this.beamLayer.clear();
+    this.drawLayer4ForegroundSilhouettes(0);
+  };
+
+  private getParallaxBundle(slug: string): { skyKey: string; farKey: string; midKey: string } {
+    const entries = Object.values(PARALLAX_BG_ASSETS);
+    const exact = entries.find((b) => b.skyKey === `bg_${slug}_sky`);
+    return (
+      exact ??
+      PARALLAX_BG_ASSETS.BELLWETHER ?? {
+        skyKey: `bg_${slug}_sky`,
+        farKey: `bg_${slug}_far`,
+        midKey: `bg_${slug}_mid`,
+      }
+    );
+  }
+
+  private createOrUpdateParallaxSprites(slug: string): void {
+    const bundle = this.getParallaxBundle(slug);
+
+    if (this.scene.textures.exists(bundle.skyKey)) {
+      if (!this.skyImage) {
+        this.skyImage = this.scene.add
+          .image(0, 0, bundle.skyKey)
+          .setOrigin(0, 0)
+          .setDepth(-95)
+          .setScrollFactor(0, 0);
+      } else {
+        this.skyImage.setTexture(bundle.skyKey);
+      }
+    }
+
+    if (this.scene.textures.exists(bundle.farKey)) {
+      if (!this.farTile) {
+        this.farTile = this.scene.add
+          .tileSprite(0, 0, this.viewW, this.viewH, bundle.farKey)
+          .setOrigin(0, 0)
+          .setDepth(-75)
+          .setScrollFactor(0, 0);
+      } else {
+        this.farTile.setTexture(bundle.farKey);
+      }
+    }
+
+    if (this.scene.textures.exists(bundle.midKey)) {
+      if (!this.midTile) {
+        this.midTile = this.scene.add
+          .tileSprite(0, 0, this.viewW, this.viewH, bundle.midKey)
+          .setOrigin(0, 0)
+          .setDepth(-55)
+          .setScrollFactor(0, 0);
+      } else {
+        this.midTile.setTexture(bundle.midKey);
+      }
+    }
+
+    this.layoutParallaxSprites(bundle);
+  }
+
+  private layoutParallaxSprites(
+    bundle: { skyKey: string; farKey: string; midKey: string } = this.getParallaxBundle(this.zoneSlug),
+  ): void {
+    if (this.skyImage && this.scene.textures.exists(bundle.skyKey)) {
+      const texImg = this.scene.textures.get(bundle.skyKey).getSourceImage() as {
+        width?: number;
+        height?: number;
+      };
+      const w = Math.max(1, texImg?.width ?? this.viewW);
+      const h = Math.max(1, texImg?.height ?? this.viewH);
+      const coverScale = Math.max(this.viewW / w, this.viewH / h);
+      this.skyImage.setScale(coverScale);
+      this.skyImage.setPosition((this.viewW - w * coverScale) * 0.5, (this.viewH - h * coverScale) * 0.5);
+    }
+
+    if (this.farTile && this.scene.textures.exists(bundle.farKey)) {
+      const texImg = this.scene.textures.get(bundle.farKey).getSourceImage() as {
+        width?: number;
+        height?: number;
+      };
+      const h = Math.max(1, texImg?.height ?? this.viewH);
+      const scale = Math.max(0.1, this.viewH / h);
+      this.farTileScaleX = scale;
+      this.farTile.setSize(this.viewW, this.viewH);
+      this.farTile.setTileScale(scale, scale);
+    }
+
+    if (this.midTile && this.scene.textures.exists(bundle.midKey)) {
+      const texImg = this.scene.textures.get(bundle.midKey).getSourceImage() as {
+        width?: number;
+        height?: number;
+      };
+      const h = Math.max(1, texImg?.height ?? this.viewH);
+      const scale = Math.max(0.1, this.viewH / h);
+      this.midTileScaleX = scale;
+      this.midTile.setSize(this.viewW, this.viewH);
+      this.midTile.setTileScale(scale, scale);
+    }
+  }
+
+  private applyAtmosphericTints(): void {
+    const baseDark = this.indoor ? 0x7b7888 : 0xffffff;
+    let tint = baseDark;
+    if (this.skyStage === 'pruning') {
+      tint = this.indoor ? 0x995866 : 0xd88c99;
+    } else if (this.skyStage === 'gaze') {
+      tint = this.indoor ? 0x6f7b92 : 0xaab9d4;
+    } else if (this.astrolabeTier >= 2) {
+      tint = this.indoor ? 0x748f9c : 0xc3e1ec;
+    }
+
+    this.skyImage?.setTint(tint);
+    this.farTile?.setTint(tint);
+    this.midTile?.setTint(this.indoor ? 0x9a96a6 : tint);
+    this.farTile?.setAlpha(this.indoor ? 0.65 : 0.92);
+    this.midTile?.setAlpha(this.indoor ? 0.72 : 0.96);
   }
 
   private initWeatherPools(): void {
@@ -245,12 +378,29 @@ export class ParallaxLightingController {
     }
   }
 
-  /** Re-configures parallax span when loading a room with different dimensions. */
-  public configureRoom(worldWidth: number, worldHeight: number, indoor = false): void {
+  public setReduceShake(reduce: boolean): void {
+    this.reduceShake = Boolean(reduce);
+  }
+
+  /** Switches active zone parallax artwork (`bellwether`, `causeway`, `cistern`, `cloister`, `meridian`, `spire`). */
+  public setZone(zone: string): void {
+    const slug = resolveZoneParallaxSlug(zone);
+    if (slug === this.zoneSlug) return;
+    this.zoneSlug = slug;
+    this.createOrUpdateParallaxSprites(slug);
+    this.applyAtmosphericTints();
+  }
+
+  /** Re-configures parallax span & optional zone when loading a room with different dimensions. */
+  public configureRoom(worldWidth: number, _worldHeight: number, indoor = false, zone?: string): void {
     this.worldWidth = Math.max(this.viewW, worldWidth);
-    this.worldHeight = Math.max(this.viewH, worldHeight);
     this.indoor = indoor;
-    this.rebuildStaticParallaxGeometry();
+    if (zone) {
+      this.zoneSlug = resolveZoneParallaxSlug(zone);
+      this.createOrUpdateParallaxSprites(this.zoneSlug);
+    }
+    this.applyAtmosphericTints();
+    this.drawLayer4ForegroundSilhouettes(0);
   }
 
   /** Safely turns on Phaser 4 Lights2D shading on any lit tilemap layer, sprite, or graphic. */
@@ -278,7 +428,6 @@ export class ParallaxLightingController {
     let glow: Phaser.GameObjects.PointLight | Phaser.GameObjects.Arc | null = null;
 
     if (this.isWebGlLightingEnabled && this.scene.lights.active) {
-      // Leave room for the player lantern within shader maxLights budget
       const maxBudget = Math.max(2, this.scene.lights.maxLights - 1);
       if (this.scene.lights.getLightCount() < maxBudget) {
         light = this.scene.lights.addLight(x, y, radius, color, intensity, radius * 0.14);
@@ -340,363 +489,25 @@ export class ParallaxLightingController {
     }
   }
 
-  public setPlayerPosition(x: number, y: number): void {
-    this.playerPos.set(x, y);
-  }
-
-  /** Returns the current world X coordinate of the SkyAlert pruning orbital beam. */
-  public getOrbitalBeamWorldX(): number {
-    return this.beamWorldX;
-  }
-
-  /** Rebuilds static architectural silhouettes for Layers 1, 2, and 4. */
-  private rebuildStaticParallaxGeometry(): void {
-    this.drawLayer1Buttresses();
-    this.drawLayer2NaveArches();
-    this.drawLayer4ForegroundSilhouettes();
-  }
-
-  private drawLayer1Buttresses(): void {
-    const g = this.layer1Buttress;
-    g.clear();
-    const spanW = Math.ceil(this.worldWidth * 0.22) + this.viewW + 320;
-    const baseY = this.viewH + 40;
-
-    // Distant horizon mist ridge
-    g.fillStyle(0x131720, 0.85);
-    g.fillRect(-120, this.viewH * 0.56, spanW + 240, this.viewH * 0.55);
-
-    // Repeating gothic cathedral skyline: belltowers, pointed gables, flying buttresses
-    const segmentW = 260;
-    const count = Math.ceil(spanW / segmentW) + 2;
-    for (let i = -1; i < count; i += 1) {
-      const bx = i * segmentW;
-      const tall = i % 2 === 0;
-      const towerH = tall ? 310 : 230;
-      const towerW = tall ? 76 : 58;
-      const topY = baseY - towerH - 95;
-
-      // Tower body silhouette
-      g.fillStyle(0x121620, 0.94);
-      g.fillRect(bx + 24, topY, towerW, towerH + 100);
-
-      // Pointed gothic spire roof
-      g.fillTriangle(
-        bx + 20,
-        topY,
-        bx + 24 + towerW * 0.5,
-        topY - (tall ? 96 : 64),
-        bx + 28 + towerW,
-        topY,
-      );
-
-      // Flying buttress ribs connecting adjacent towers
-      g.lineStyle(5, 0x161b26, 0.9);
-      g.beginPath();
-      g.moveTo(bx + 24 + towerW, topY + 46);
-      g.lineTo(bx + segmentW + 24, topY + 128);
-      g.moveTo(bx + 24 + towerW, topY + 96);
-      g.lineTo(bx + segmentW + 24, topY + 178);
-      g.strokePath();
-
-      // Viaduct arched gallery connecting silhouettes
-      g.fillStyle(0x151a24, 0.92);
-      g.fillRect(bx + 24 + towerW, baseY - 210, segmentW - towerW, 210);
-      g.fillStyle(0x0b0f17, 0.72);
-      for (let a = 0; a < 3; a += 1) {
-        const ax = bx + 38 + towerW + a * 54;
-        g.fillRoundedRect(ax, baseY - 180, 28, 72, { tl: 14, tr: 14, bl: 0, br: 0 });
-      }
-
-      // Faint warm amber spire belfry lantern slits
-      const lampColor = this.skyStage === 'pruning' ? GOTHIC_PALETTE.crimsonHazard : GOTHIC_PALETTE.amberTorch;
-      g.fillStyle(lampColor, 0.58);
-      g.fillRect(bx + 24 + towerW * 0.5 - 3, topY + 26, 6, 18);
-      if (tall) {
-        g.fillStyle(GOTHIC_PALETTE.radiantGold, 0.35);
-        g.fillRect(bx + 24 + towerW * 0.5 - 12, topY + 62, 5, 12);
-        g.fillRect(bx + 24 + towerW * 0.5 + 7, topY + 62, 5, 12);
-      }
-    }
-  }
-
-  private drawLayer2NaveArches(): void {
-    const g = this.layer2Nave;
-    g.clear();
-    const spanW = Math.ceil(this.worldWidth * 0.45) + this.viewW + 400;
-    const archSpacing = 220;
-    const count = Math.ceil(spanW / archSpacing) + 2;
-
-    const shaftColor =
-      this.astrolabeTier >= 2
-        ? GOTHIC_PALETTE.telemetryCyan
-        : this.skyStage === 'pruning'
-          ? GOTHIC_PALETTE.crimsonHazard
-          : GOTHIC_PALETTE.amberShaft;
-    const shaftAlpha = this.indoor ? 0.085 : 0.06;
-
-    for (let i = -1; i < count; i += 1) {
-      const x = i * archSpacing;
-
-      // Angled volumetric light shaft streaming through high lancet stained-glass window
-      g.fillStyle(shaftColor, shaftAlpha);
-      g.beginPath();
-      g.moveTo(x + 76, 86);
-      g.lineTo(x + 144, 86);
-      g.lineTo(x + 250, this.viewH + 40);
-      g.lineTo(x + 128, this.viewH + 40);
-      g.closePath();
-      g.fillPath();
-
-      // Secondary inner core shaft beam
-      g.fillStyle(GOTHIC_PALETTE.radiantGold, shaftAlpha * 0.6);
-      g.beginPath();
-      g.moveTo(x + 96, 94);
-      g.lineTo(x + 124, 94);
-      g.lineTo(x + 206, this.viewH + 40);
-      g.lineTo(x + 162, this.viewH + 40);
-      g.closePath();
-      g.fillPath();
-
-      // Midground ribbed cathedral column
-      const colHeight = Math.max(this.viewH, this.worldHeight) + 120;
-      g.fillStyle(0x161a24, 0.88);
-      g.fillRect(x, 0, 34, colHeight);
-      g.fillStyle(0x232937, 0.55);
-      g.fillRect(x + 4, 0, 5, colHeight);
-      g.fillStyle(0x0c0e14, 0.7);
-      g.fillRect(x + 26, 0, 8, colHeight);
-
-      // Pointed cathedral vault arch connecting column i to i+1
-      g.lineStyle(12, 0x171b26, 0.9);
-      g.beginPath();
-      g.moveTo(x + 18, 178);
-      g.lineTo(x + archSpacing * 0.5, 42);
-      g.lineTo(x + archSpacing + 16, 178);
-      g.strokePath();
-
-      // Subtle gilded stone tracery rim inside arch
-      g.lineStyle(2, 0x3b3634, 0.55);
-      g.beginPath();
-      g.moveTo(x + 24, 184);
-      g.lineTo(x + archSpacing * 0.5, 54);
-      g.lineTo(x + archSpacing + 10, 184);
-      g.strokePath();
-
-      // Recessed lancet window glowing softly in nave wall
-      g.fillStyle(shaftColor, 0.16);
-      g.fillRoundedRect(x + 86, 108, 48, 136, { tl: 24, tr: 24, bl: 2, br: 2 });
-      g.lineStyle(2, 0x11141c, 0.85);
-      g.strokeRoundedRect(x + 86, 108, 48, 136, { tl: 24, tr: 24, bl: 2, br: 2 });
-      g.lineBetween(x + 110, 108, x + 110, 244);
-      g.lineBetween(x + 86, 174, x + 134, 174);
-    }
-  }
-
-  private drawLayer4ForegroundSilhouettes(swayRad = 0): void {
+  private drawLayer4ForegroundSilhouettes(chainSwayDeg: number): void {
     const g = this.layer4Foreground;
     g.clear();
-    const spanW = Math.ceil(this.worldWidth * 1.25) + 480;
 
-    // Sparse, wide-spaced dark foreground pillars & hanging iron chains framing depth
-    const pillarStep = 760;
-    const fgHeight = Math.max(this.viewH, this.worldHeight) + 140;
-    for (let x = -40; x < spanW; x += pillarStep) {
-      // Dark foreground edge column silhouette (low opacity so combat stays crisp)
-      g.fillStyle(GOTHIC_PALETTE.obsidianDeep, 0.72);
-      g.fillRect(x, -40, 44, fgHeight);
-      g.fillStyle(0x1f2430, 0.35);
-      g.fillRect(x + 40, -40, 4, fgHeight);
+    const span = Math.max(this.viewW * 1.35, this.worldWidth * 1.25);
+    const chainStep = 460;
+    const swayOffset = Math.sin(chainSwayDeg) * 4;
 
-      // Hanging foreground iron chains swaying gently in cathedral draft
-      for (const offset of [210, 490]) {
-        const anchorX = x + offset;
-        const chainLen = offset === 210 ? 156 : 112;
-        const links = Math.floor(chainLen / 16);
-        g.lineStyle(2.5, 0x0b0d13, 0.78);
-        for (let k = 0; k < links; k += 1) {
-          const t = k / links;
-          const lx = anchorX + Math.sin(swayRad + offset * 0.01) * (14 * t * t);
-          const ly = k * 16;
-          if (k % 2 === 0) {
-            g.strokeRoundedRect(lx - 4, ly, 8, 13, 3);
-          } else {
-            g.lineBetween(lx, ly, lx, ly + 14);
-          }
-        }
-        // Small wrought-iron censer hook at bottom of longer chain
-        if (offset === 210) {
-          const tipX = anchorX + Math.sin(swayRad + offset * 0.01) * 14;
-          g.fillStyle(0x0d1016, 0.85);
-          g.fillTriangle(tipX - 8, chainLen, tipX + 8, chainLen, tipX, chainLen + 14);
-        }
+    g.fillStyle(0x050408, 0.86);
+    for (let x = 140; x < span; x += chainStep) {
+      const chainLen = 84 + ((x * 13) % 70);
+      g.lineStyle(2.5, 0x09070d, 0.9);
+      g.lineBetween(x, -10, x + swayOffset, chainLen);
+      g.fillCircle(x + swayOffset, chainLen, 5);
+      for (let linkY = 12; linkY < chainLen; linkY += 14) {
+        const lx = x + (linkY / chainLen) * swayOffset;
+        g.strokeEllipse(lx, linkY, 5, 9);
       }
     }
-  }
-
-  /**
-   * Draws Layer 0: storm-lit obsidian sky, drifting clouds, Golden Seraph holographic silhouette,
-   * concentric orbital ring, distant White Spire citadel, and Tier 2/3 cyan wireframe telemetry shift.
-   */
-  private redrawLayer0Sky(timeSec: number): void {
-    const g = this.layer0Sky;
-    g.clear();
-
-    const w = this.viewW + 260;
-    const h = this.viewH + 80;
-    const ox = -80;
-
-    // 1. Storm-lit obsidian sky vertical bands
-    const topCol =
-      this.skyStage === 'pruning'
-        ? 0x17080d
-        : this.skyStage === 'gaze'
-          ? 0x09111b
-          : GOTHIC_PALETTE.obsidianSkyTop;
-    const midCol =
-      this.skyStage === 'pruning'
-        ? 0x2b1018
-        : this.skyStage === 'gaze'
-          ? 0x132030
-          : GOTHIC_PALETTE.obsidianSkyMid;
-    const lowCol =
-      this.skyStage === 'pruning'
-        ? 0x3a161c
-        : this.skyStage === 'gaze'
-          ? 0x1c2b3a
-          : GOTHIC_PALETTE.obsidianSkyHorizon;
-
-    g.fillStyle(topCol, 1);
-    g.fillRect(ox, -40, w, h * 0.42);
-    g.fillStyle(midCol, 0.92);
-    g.fillRect(ox, h * 0.32, w, h * 0.36);
-    g.fillStyle(lowCol, 0.92);
-    g.fillRect(ox, h * 0.58, w, h * 0.5);
-
-    // 2. Drifting storm cloud bands
-    for (let i = 0; i < 6; i += 1) {
-      const drift = ((timeSec * (4 + i * 1.4) + i * 240) % (w + 300)) - 180;
-      const cy = 62 + i * 44;
-      g.fillStyle(this.skyStage === 'pruning' ? 0x3d1920 : 0x1c2431, 0.28 + (i % 2) * 0.08);
-      g.fillEllipse(drift, cy, 380 + (i % 3) * 90, 46 + (i % 2) * 18);
-    }
-
-    // 3. Faint orbital ring & Golden Seraph silhouette above the distant White Spire
-    const seraphX = this.viewW * 0.62;
-    const seraphY = this.viewH * 0.25 + Math.sin(timeSec * 0.8) * 5;
-    const pulse = 0.85 + 0.15 * Math.sin(timeSec * 1.9);
-
-    // Subtle color shift from Warm Tarnished Gold (Tier 0/1) -> Cold Telemetry Cyan (Tier 2/3)
-    const isHighTier = this.telemetryBlend > 0.35;
-    const ringColor = isHighTier ? GOTHIC_PALETTE.telemetryCyan : GOTHIC_PALETTE.radiantGold;
-    const seraphColor =
-      this.skyStage === 'pruning'
-        ? GOTHIC_PALETTE.crimsonHazard
-        : isHighTier
-          ? GOTHIC_PALETTE.telemetryCyanBright
-          : GOTHIC_PALETTE.radiantGold;
-
-    // Distant downward volumetric god-rays behind the Seraph
-    g.fillStyle(seraphColor, 0.045 * pulse);
-    for (const spread of [-150, -55, 55, 150]) {
-      g.beginPath();
-      g.moveTo(seraphX - 18, seraphY + 12);
-      g.lineTo(seraphX + 18, seraphY + 12);
-      g.lineTo(seraphX + spread + 70, this.viewH * 0.86);
-      g.lineTo(seraphX + spread - 70, this.viewH * 0.86);
-      g.closePath();
-      g.fillPath();
-    }
-
-    // Concentric orbital astrolabe ring framing the Seraph
-    const ringR = 128;
-    g.lineStyle(1.4, ringColor, (0.18 + this.telemetryBlend * 0.32) * pulse);
-    g.strokeCircle(seraphX, seraphY, ringR);
-    g.lineStyle(1, ringColor, (0.11 + this.telemetryBlend * 0.24) * pulse);
-    g.strokeCircle(seraphX, seraphY, ringR * 0.74);
-
-    // Orbital ring degree tick marks (more legible in gaze/pruning or Tier 2/3)
-    const tickAlpha = 0.14 + this.telemetryBlend * 0.42 + (this.skyStage !== 'grace' ? 0.15 : 0);
-    g.lineStyle(1, ringColor, tickAlpha);
-    const rot = timeSec * 0.08;
-    for (let i = 0; i < 24; i += 1) {
-      const a = rot + (i * Phaser.Math.TAU) / 24;
-      const r0 = i % 3 === 0 ? ringR - 9 : ringR - 4;
-      const r1 = i % 3 === 0 ? ringR + 9 : ringR + 4;
-      g.lineBetween(
-        seraphX + Math.cos(a) * r0,
-        seraphY + Math.sin(a) * r0,
-        seraphX + Math.cos(a) * r1,
-        seraphY + Math.sin(a) * r1,
-      );
-    }
-
-    // Golden Seraph four-winged silhouette (upper wings + lower pinions + robed core)
-    const seraphAlpha = 0.22 + (1 - this.telemetryBlend * 0.4) * 0.16;
-    g.fillStyle(seraphColor, seraphAlpha * pulse);
-    // Upper left & right wings
-    g.fillTriangle(seraphX - 6, seraphY - 6, seraphX - 148, seraphY - 82, seraphX - 46, seraphY + 12);
-    g.fillTriangle(seraphX + 6, seraphY - 6, seraphX + 148, seraphY - 82, seraphX + 46, seraphY + 12);
-    // Lower sweeping pinions
-    g.fillTriangle(seraphX - 6, seraphY + 6, seraphX - 118, seraphY + 46, seraphX - 28, seraphY + 26);
-    g.fillTriangle(seraphX + 6, seraphY + 6, seraphX + 118, seraphY + 46, seraphX + 28, seraphY + 26);
-    // Robed central figure & luminous hooded head
-    g.fillEllipse(seraphX, seraphY + 8, 22, 68);
-    g.fillCircle(seraphX, seraphY - 26, 9);
-
-    // 4. Tier 2/3 Cold Cyan Wireframe Scanlines & Relay Satellite Vectors
-    if (this.telemetryBlend > 0.04) {
-      const tb = this.telemetryBlend;
-      // Subtle horizontal holographic scanlines across Seraph dome
-      g.lineStyle(1, GOTHIC_PALETTE.telemetryCyan, 0.14 * tb);
-      for (let sy = seraphY - 96; sy <= seraphY + 86; sy += 7) {
-        const wobble = Math.sin(timeSec * 3 + sy * 0.1) * 4;
-        g.lineBetween(seraphX - 154 + wobble, sy, seraphX + 154 + wobble, sy);
-      }
-
-      // Wireframe triangular facets over the Seraph silhouette (reveals orbital hologram!)
-      g.lineStyle(1.2, GOTHIC_PALETTE.telemetryCyanBright, 0.36 * tb);
-      g.strokeTriangle(seraphX, seraphY - 34, seraphX - 144, seraphY - 80, seraphX - 42, seraphY + 14);
-      g.strokeTriangle(seraphX, seraphY - 34, seraphX + 144, seraphY - 80, seraphX + 42, seraphY + 14);
-
-      // Flanking orbital relay satellite nodes casting triangulation vectors toward the Seraph
-      const satLeftX = seraphX - 310;
-      const satLeftY = seraphY - 46 + Math.sin(timeSec * 0.6) * 4;
-      const satRightX = seraphX + 295;
-      const satRightY = seraphY - 32 + Math.cos(timeSec * 0.6) * 4;
-
-      g.lineStyle(1, GOTHIC_PALETTE.telemetryCyan, 0.24 * tb);
-      g.lineBetween(satLeftX, satLeftY, seraphX - 36, seraphY - 12);
-      g.lineBetween(satLeftX, satLeftY, seraphX + 18, seraphY + 42);
-      g.lineBetween(satRightX, satRightY, seraphX + 36, seraphY - 12);
-      g.lineBetween(satRightX, satRightY, seraphX - 18, seraphY + 42);
-
-      g.fillStyle(GOTHIC_PALETTE.telemetryCyanBright, 0.65 * tb);
-      g.fillCircle(satLeftX, satLeftY, 3);
-      g.fillCircle(satRightX, satRightY, 3);
-      g.lineStyle(1.5, GOTHIC_PALETTE.telemetryCyan, 0.55 * tb);
-      g.lineBetween(satLeftX - 11, satLeftY - 3, satLeftX + 11, satLeftY + 3);
-      g.lineBetween(satRightX - 11, satRightY + 3, satRightX + 11, satRightY - 3);
-    }
-
-    // 5. Distant White Spire Citadel silhouette directly beneath the Golden Seraph
-    const citadelBaseY = this.viewH * 0.66;
-    g.fillStyle(0x1b212d, 0.94);
-    // Main gothic cathedral nave mass
-    g.fillRect(seraphX - 96, citadelBaseY - 72, 192, 92);
-    // Central twin White Spires
-    g.fillTriangle(seraphX - 46, citadelBaseY - 72, seraphX - 24, citadelBaseY - 196, seraphX - 2, citadelBaseY - 72);
-    g.fillTriangle(seraphX + 2, citadelBaseY - 72, seraphX + 24, citadelBaseY - 210, seraphX + 46, citadelBaseY - 72);
-    // Flanking lesser pinnacles
-    g.fillTriangle(seraphX - 88, citadelBaseY - 64, seraphX - 72, citadelBaseY - 138, seraphX - 56, citadelBaseY - 64);
-    g.fillTriangle(seraphX + 56, citadelBaseY - 64, seraphX + 72, citadelBaseY - 144, seraphX + 88, citadelBaseY - 64);
-    // Ringed citadel rampart curtain wall
-    g.fillStyle(0x161b25, 0.95);
-    g.fillRect(seraphX - 160, citadelBaseY - 22, 320, 44);
-    // Warm golden rim-light on spire peaks catching the Seraph's radiance
-    g.lineStyle(1.5, seraphColor, 0.35 * pulse);
-    g.lineBetween(seraphX - 24, citadelBaseY - 196, seraphX - 2, citadelBaseY - 72);
-    g.lineBetween(seraphX + 24, citadelBaseY - 210, seraphX + 2, citadelBaseY - 72);
   }
 
   private updateWeatherAndBeam(timeMs: number, deltaMs: number): void {
@@ -706,7 +517,6 @@ export class ParallaxLightingController {
     wg.clear();
     bg.clear();
 
-    // Update floating ash embers (always gentle in grace; hotter crimson embers in pruning)
     if (this.skyStage === 'grace' || this.skyStage === 'pruning') {
       const emberColor =
         this.skyStage === 'pruning' ? GOTHIC_PALETTE.crimsonHazard : GOTHIC_PALETTE.amberTorch;
@@ -726,10 +536,8 @@ export class ParallaxLightingController {
       }
     }
 
-    // Gaze & Pruning: diagonal storm rain + blue-white lightning flicker
     if (this.skyStage === 'gaze' || this.skyStage === 'pruning') {
-      const rainTint =
-        this.skyStage === 'pruning' ? 0xc7a3ad : GOTHIC_PALETTE.rainSilver;
+      const rainTint = this.skyStage === 'pruning' ? 0xc7a3ad : GOTHIC_PALETTE.rainSilver;
       for (const drop of this.rainDrops) {
         drop.x -= drop.speed * 0.28 * dt;
         drop.y += drop.speed * dt;
@@ -742,7 +550,6 @@ export class ParallaxLightingController {
         wg.lineBetween(drop.x, drop.y, drop.x - drop.len * 0.28, drop.y + drop.len);
       }
 
-      // Blue-white lightning flicker during gaze (and subtle arc flicker in pruning)
       if (this.skyStage === 'gaze') {
         this.nextLightningMs -= deltaMs;
         if (this.nextLightningMs <= 0) {
@@ -759,67 +566,37 @@ export class ParallaxLightingController {
       this.lightningAlpha = 0;
     }
 
-    // Pruning: crimson atmospheric haze + orbital target laser telegraph & blinding thermal column
     if (this.skyStage === 'pruning') {
       const hazePulse = 0.14 + 0.06 * Math.sin(timeMs * 0.0045);
       wg.fillStyle(GOTHIC_PALETTE.pruningHaze, hazePulse);
       wg.fillRect(0, 0, this.viewW, this.viewH);
 
-      // Compute sweeping X coordinate in world space (unless caller overrides)
       this.internalCycleMs = (this.internalCycleMs + deltaMs) % 4000;
       const cam = this.scene.cameras.main;
-      const camLeft = cam ? cam.scrollX : 0;
-      if (!this.customBeamX) {
-        const sweepT = 0.18 + 0.64 * (0.5 + 0.5 * Math.sin(timeMs * 0.00075));
-        this.beamWorldX = camLeft + this.viewW * sweepT;
-      }
 
       const active = this.orbitalBeamActive;
-      const ratio = active ? 1 : this.beamTelegraphRatio > 0 ? this.beamTelegraphRatio : this.internalCycleMs / 3000;
-      const bx = this.beamWorldX;
-      const beamTop = (cam ? cam.scrollY : 0) - 40;
-      const beamBottom = beamTop + this.viewH + 80;
+      const ratio = active
+        ? 1
+        : this.beamTelegraphRatio > 0
+          ? this.beamTelegraphRatio
+          : this.internalCycleMs / 3000;
 
+      // Subtle full-sky atmospheric bloom/flash only (HazardController renders the authoritative beam/reticle)
       if (active) {
-        // Blinding thermal orbital column!
-        if (!this.prevBeamActive && cam) {
+        if (!this.prevBeamActive && cam && !this.reduceShake) {
           cam.shake(160, 0.0045);
         }
-        const flicker = 0.9 + 0.1 * Math.sin(timeMs * 0.06);
-        bg.fillStyle(GOTHIC_PALETTE.orbitalBeamEdge, 0.24 * flicker);
-        bg.fillRect(bx - 64, beamTop, 128, beamBottom - beamTop);
-        bg.fillStyle(GOTHIC_PALETTE.crimsonHazard, 0.42 * flicker);
-        bg.fillRect(bx - 34, beamTop, 68, beamBottom - beamTop);
-        bg.fillStyle(GOTHIC_PALETTE.radiantGold, 0.72 * flicker);
-        bg.fillRect(bx - 16, beamTop, 32, beamBottom - beamTop);
-        bg.fillStyle(GOTHIC_PALETTE.orbitalBeamCore, 0.96);
-        bg.fillRect(bx - 7, beamTop, 14, beamBottom - beamTop);
-
-        // Ground scorch flare & thermal shock rings
-        const flareY = beamBottom - 110;
-        bg.fillStyle(GOTHIC_PALETTE.orbitalBeamCore, 0.75 * flicker);
-        bg.fillEllipse(bx, flareY, 146, 26);
-        bg.lineStyle(2.5, GOTHIC_PALETTE.orbitalBeamEdge, 0.7);
-        bg.strokeEllipse(bx, flareY, 174 + Math.sin(timeMs * 0.05) * 14, 34);
+        const flicker = 0.86 + 0.14 * Math.sin(timeMs * 0.06);
+        bg.fillStyle(GOTHIC_PALETTE.orbitalBeamEdge, 0.09 * flicker);
+        bg.fillRect(0, 0, this.viewW, this.viewH * 0.52);
+        bg.fillStyle(GOTHIC_PALETTE.radiantGold, 0.075 * flicker);
+        bg.fillRect(0, 0, this.viewW, this.viewH * 0.22);
       } else {
-        // Sweeping orbital target laser telegraph sightline tightening before discharge
         const clampedRatio = Phaser.Math.Clamp(ratio, 0, 1);
-        const guideSpread = (1 - clampedRatio) * 34;
-        const laserAlpha = 0.25 + clampedRatio * 0.65;
-        bg.lineStyle(1.5 + clampedRatio * 2.5, GOTHIC_PALETTE.orbitalBeamEdge, laserAlpha);
-        bg.lineBetween(bx, beamTop, bx, beamBottom);
-
-        // Converging telemetry brackets
-        const bracketColor =
-          this.astrolabeTier >= 2 ? GOTHIC_PALETTE.telemetryCyan : GOTHIC_PALETTE.radiantGold;
-        bg.lineStyle(1.2, bracketColor, laserAlpha * 0.8);
-        bg.lineBetween(bx - guideSpread - 2, beamTop, bx - guideSpread - 2, beamBottom);
-        bg.lineBetween(bx + guideSpread + 2, beamTop, bx + guideSpread + 2, beamBottom);
-
-        // Target lock reticle near ground plane
-        const reticleY = beamBottom - 120;
-        bg.lineStyle(1.6, GOTHIC_PALETTE.orbitalBeamEdge, laserAlpha);
-        bg.strokeEllipse(bx, reticleY, 18 + guideSpread * 2.4, 8 + guideSpread * 0.4);
+        const skyGlowColor =
+          this.astrolabeTier >= 2 ? GOTHIC_PALETTE.telemetryCyan : GOTHIC_PALETTE.orbitalBeamEdge;
+        bg.fillStyle(skyGlowColor, 0.025 + clampedRatio * 0.045);
+        bg.fillRect(0, 0, this.viewW, this.viewH * 0.34);
       }
       this.prevBeamActive = active;
     } else {
@@ -828,7 +605,7 @@ export class ParallaxLightingController {
   }
 
   /**
-   * Advances parallax sky telemetry, lighting flicker, foreground chain sway, and SkyAlert weather.
+   * Advances parallax camera sync, atmospheric tints, lighting flicker, foreground chain sway, and SkyAlert.
    */
   public update(timeMs: number, deltaMs: number, state?: ParallaxUpdateState): void {
     if (this.destroyed) return;
@@ -852,23 +629,23 @@ export class ParallaxLightingController {
       if (state.beamTelegraphRatio !== undefined) {
         this.beamTelegraphRatio = Phaser.Math.Clamp(state.beamTelegraphRatio, 0, 1);
       }
-      if (state.beamWorldX !== undefined) {
-        this.beamWorldX = state.beamWorldX;
-        this.customBeamX = true;
-      } else {
-        this.customBeamX = false;
-      }
     }
 
-    // Smoothly blend Tier 0/1 gilded myth -> Tier 2/3 cyan wireframe telemetry
-    const targetTelemetry = this.astrolabeTier >= 3 ? 1 : this.astrolabeTier === 2 ? 0.65 : 0;
-    const blendStep = Math.min(1, deltaMs / 450);
-    this.telemetryBlend += (targetTelemetry - this.telemetryBlend) * blendStep;
+    // Sync far & mid parallax TileSprites to main camera scroll
+    const cam = this.scene.cameras?.main;
+    const scrollX = cam ? cam.scrollX : 0;
+    const scrollY = cam ? cam.scrollY : 0;
+    if (this.farTile) {
+      this.farTile.tilePositionX = (scrollX * 0.14) / this.farTileScaleX;
+      this.farTile.tilePositionY = Math.max(0, scrollY * 0.05);
+    }
+    if (this.midTile) {
+      this.midTile.tilePositionX = (scrollX * 0.35) / this.midTileScaleX;
+      this.midTile.tilePositionY = Math.max(0, scrollY * 0.12);
+    }
 
-    // Redraw static mid-layers if tier or sky stage changed dramatically
     if (prevStage !== this.skyStage || (prevTier < 2) !== (this.astrolabeTier < 2)) {
-      this.drawLayer1Buttresses();
-      this.drawLayer2NaveArches();
+      this.applyAtmosphericTints();
       if (this.isWebGlLightingEnabled && this.scene.lights.active) {
         const ambient =
           this.skyStage === 'pruning'
@@ -881,10 +658,8 @@ export class ParallaxLightingController {
     }
 
     const timeSec = timeMs * 0.001;
-    this.redrawLayer0Sky(timeSec);
     this.drawLayer4ForegroundSilhouettes(Math.sin(timeSec * 1.15) * 0.65);
 
-    // Update Player Lantern Light + Torch Flickers (Layer 3 Lights2D)
     const lanternPulse = 1 + Math.sin(timeSec * 7.2) * 0.06 + Math.sin(timeSec * 13.7) * 0.03;
     if (this.playerLight) {
       this.playerLight.setPosition(this.playerPos.x, this.playerPos.y - 24);
@@ -916,6 +691,7 @@ export class ParallaxLightingController {
     if (this.destroyed) return;
     this.destroyed = true;
 
+    this.scene.scale?.off(Phaser.Scale.Events.RESIZE, this.handleScaleResize, this);
     this.clearRoomLights();
     if (this.playerLight && this.isWebGlLightingEnabled) {
       this.scene.lights.removeLight(this.playerLight);
@@ -929,9 +705,13 @@ export class ParallaxLightingController {
       this.vignetteFilter = null;
     }
 
-    this.layer0Sky.destroy();
-    this.layer1Buttress.destroy();
-    this.layer2Nave.destroy();
+    this.skyImage?.destroy();
+    this.skyImage = null;
+    this.farTile?.destroy();
+    this.farTile = null;
+    this.midTile?.destroy();
+    this.midTile = null;
+
     this.layer4Foreground.destroy();
     this.beamLayer.destroy();
     this.weatherLayer.destroy();

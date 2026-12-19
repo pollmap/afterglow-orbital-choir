@@ -33,10 +33,10 @@ describe('V4.0 Gilded Enclosure — All 9 JSON Data Contracts Integrity', () => 
     }
   });
 
-  it('defines 6 starting classes with 1-to-1 bijection to 6 weapons and 6 unique rites, plus valid staminaConfig', () => {
+  it('defines 6 starting classes with 1-to-1 bijection to starting weapons/rites plus discoverable campaign gear', () => {
     expect(classesData.classes.length).toBe(6);
-    expect(weaponsData.weapons.length).toBe(6);
-    expect(weaponsData.ritesAndMiracles.length).toBe(6);
+    expect(weaponsData.weapons.length).toBeGreaterThanOrEqual(9);
+    expect(weaponsData.ritesAndMiracles.length).toBeGreaterThanOrEqual(9);
 
     expect(classesData.staminaConfig.regenPerSec).toBeGreaterThan(0);
     expect(classesData.staminaConfig.dodgeCost).toBeGreaterThan(0);
@@ -44,6 +44,7 @@ describe('V4.0 Gilded Enclosure — All 9 JSON Data Contracts Integrity', () => 
 
     const weaponIds = new Set(weaponsData.weapons.map((w) => w.id));
     const riteIds = new Set(weaponsData.ritesAndMiracles.map((r) => r.id));
+    const roomIds = new Set(worldGraphData.rooms.map((r) => r.id));
     const usedWeapons = new Set<string>();
     const usedRites = new Set<string>();
 
@@ -59,15 +60,26 @@ describe('V4.0 Gilded Enclosure — All 9 JSON Data Contracts Integrity', () => 
       usedRites.add(c.startingRiteId);
     }
 
-    // Exact 6 <-> 6 <-> 6 bijection
+    // Exact 6 <-> 6 <-> 6 bijection for starting loadouts
     expect(usedWeapons.size).toBe(6);
     expect(usedRites.size).toBe(6);
+
+    const discoverableWeapons = weaponsData.weapons.filter((w) => w.unlockRoomId !== null);
+    const discoverableRites = weaponsData.ritesAndMiracles.filter((r) => r.unlockRoomId !== null);
+    expect(discoverableWeapons.length).toBeGreaterThanOrEqual(3);
+    expect(discoverableRites.length).toBeGreaterThanOrEqual(3);
 
     // Every weapon attack window & every rite contract must be valid and spoiler-free at Tier 0
     for (const w of weaponsData.weapons) {
       expect(() => validateAttackWindow(w.lightAttack)).not.toThrow();
       expect(() => validateAttackWindow(w.heavyAttack)).not.toThrow();
       expect(() => validateAttackWindow(w.guardCounter)).not.toThrow();
+      expect(w.lightAttack.interferenceGain).toBeGreaterThanOrEqual(1);
+      expect(w.lightAttack.interferenceGain).toBeLessThanOrEqual(4);
+      expect(TIER0_SCIFI_SPOILER_RE.test(w.mythName)).toBe(false);
+      if (w.unlockRoomId) {
+        expect(roomIds.has(w.unlockRoomId)).toBe(true);
+      }
     }
     for (const r of weaponsData.ritesAndMiracles) {
       expect(r.castFrames).toBeGreaterThan(0);
@@ -75,7 +87,11 @@ describe('V4.0 Gilded Enclosure — All 9 JSON Data Contracts Integrity', () => 
       expect(r.cooldownFrames).toBeGreaterThan(0);
       expect(r.tier0DescKo.length).toBeGreaterThan(10);
       expect(r.tier2DescKo.length).toBeGreaterThan(10);
+      expect(TIER0_SCIFI_SPOILER_RE.test(r.mythName)).toBe(false);
       expect(TIER0_SCIFI_SPOILER_RE.test(r.tier0DescKo)).toBe(false);
+      if (r.unlockRoomId) {
+        expect(roomIds.has(r.unlockRoomId)).toBe(true);
+      }
     }
   });
 
@@ -94,8 +110,8 @@ describe('V4.0 Gilded Enclosure — All 9 JSON Data Contracts Integrity', () => 
     }
   });
 
-  it('defines standardized enemies and Boss 1 Auriel (WARDEN-04) with maxVeil, Phase 2 Pulse counterplay, and valid attack windows', () => {
-    expect(enemiesData.standardEnemies.length).toBeGreaterThanOrEqual(2);
+  it('defines all 6 standardized zone enemies and all 5 campaign bosses with valid attack windows and zero Tier 0 spoilers', () => {
+    expect(enemiesData.standardEnemies.length).toBe(6);
     for (const e of enemiesData.standardEnemies) {
       expect(e.maxVeil).toBeGreaterThan(0);
       expect(e.veilBrokenDurationSec).toBeGreaterThan(0);
@@ -103,21 +119,31 @@ describe('V4.0 Gilded Enclosure — All 9 JSON Data Contracts Integrity', () => 
       expect(e.aggroRangePx).toBeGreaterThan(0);
       expect(e.attackRangePx).toBeGreaterThan(0);
       expect('desyncDurationSec' in e).toBe(false);
+      expect(TIER0_SCIFI_SPOILER_RE.test(e.mythName)).toBe(false);
       for (const a of e.attacks) {
+        expect(() => validateAttackWindow(a)).not.toThrow();
+      }
+    }
+
+    expect(enemiesData.bosses.length).toBe(5);
+    const roomIds = new Set(worldGraphData.rooms.map((r) => r.id));
+    for (const boss of enemiesData.bosses) {
+      expect(roomIds.has(boss.arenaRoomId)).toBe(true);
+      expect(boss.maxHp).toBeGreaterThanOrEqual(1000);
+      expect(boss.maxPosture).toBeGreaterThanOrEqual(180);
+      expect(boss.maxVeil).toBeGreaterThanOrEqual(100);
+      expect(TIER0_SCIFI_SPOILER_RE.test(boss.mythName)).toBe(false);
+      for (const a of boss.attacks) {
         expect(() => validateAttackWindow(a)).not.toThrow();
       }
     }
 
     const auriel = enemiesData.bosses.find((b) => b.id === 'auriel_warden_04');
     expect(auriel).toBeDefined();
-    expect(auriel!.maxHp).toBeGreaterThanOrEqual(1000);
     expect(auriel!.maxPosture).toBe(180);
     expect(auriel!.maxVeil).toBe(100);
     expect(auriel!.phase2HpRatio).toBe(0.4);
     expect(auriel!.disruptionResistanceCooldownSec).toBe(4.0);
-    for (const a of auriel!.attacks) {
-      expect(() => validateAttackWindow(a)).not.toThrow();
-    }
     const p2Pulse = auriel!.attacks.find(
       (a) => a.id === 'hallowed_rail_surge' && a.phaseMin === 2 && a.interruptibleByPulse,
     );
@@ -127,7 +153,7 @@ describe('V4.0 Gilded Enclosure — All 9 JSON Data Contracts Integrity', () => 
 
   it('provides all 4 tiers (0..3) on every Astrolabe diagnostic entry with zero Tier 0 sci-fi spoilers', () => {
     expect(Object.keys(loreData.tiers).sort()).toEqual(['0', '1', '2', '3']);
-    expect(loreData.entries.length).toBeGreaterThanOrEqual(5);
+    expect(loreData.entries.length).toBeGreaterThanOrEqual(13);
 
     const knownEntityIds = new Set([
       ...enemiesData.standardEnemies.map((e) => e.id),
@@ -164,17 +190,23 @@ describe('V4.0 Gilded Enclosure — All 9 JSON Data Contracts Integrity', () => 
     }
   });
 
-  it('validates world-graph (10 VS active rooms with mapFiles, valid spawns, zero sequence breaks) and narrative contracts', () => {
+  it('validates full 17-room campaign world-graph (mapFiles, tilesetZone, spawns, 5 bosses, zero sequence breaks) and narrative contracts', () => {
     const report = validateWorldGraph(worldGraphData as unknown as WorldGraphDef);
     expect(report.errors).toEqual([]);
     expect(report.valid).toBe(true);
     expect(report.sequenceBreakDetected).toBe(false);
 
+    expect(worldGraphData.rooms.length).toBe(17);
     const vsRooms = worldGraphData.rooms.filter((r) => r.verticalSliceActive);
     expect(vsRooms.length).toBe(10);
-    for (const r of vsRooms) {
+    const campaignRooms = worldGraphData.rooms.filter((r) => r.campaignActive);
+    expect(campaignRooms.length).toBe(17);
+
+    for (const r of campaignRooms) {
       expect(typeof r.mapFile).toBe('string');
       expect(r.mapFile).toMatch(/\.json$/);
+      expect(typeof r.tilesetZone).toBe('string');
+      expect(r.tilesetZone.length).toBeGreaterThan(0);
     }
 
     const roomIds = new Set(worldGraphData.rooms.map((r) => r.id));
@@ -182,6 +214,9 @@ describe('V4.0 Gilded Enclosure — All 9 JSON Data Contracts Integrity', () => 
       ...enemiesData.standardEnemies.map((e) => e.id),
       ...enemiesData.bosses.map((b) => b.id),
     ]);
+    const weaponIds = new Set(weaponsData.weapons.map((w) => w.id));
+    const riteIds = new Set(weaponsData.ritesAndMiracles.map((r) => r.id));
+    const relicIds = new Set(circuitData.components.map((c) => c.id));
     const npcIds = new Set(dialoguesData.npcs.map((n) => n.id));
     const factionIds = new Set(factionsData.factions.map((f) => f.id));
 
@@ -192,10 +227,15 @@ describe('V4.0 Gilded Enclosure — All 9 JSON Data Contracts Integrity', () => 
       for (const npcId of r.npcSpawns ?? []) {
         expect(npcIds.has(npcId)).toBe(true);
       }
+      for (const pk of r.pickupSpawns ?? []) {
+        if (pk.kind === 'weapon') expect(weaponIds.has(pk.itemId)).toBe(true);
+        if (pk.kind === 'rite') expect(riteIds.has(pk.itemId)).toBe(true);
+        if (pk.kind === 'relic') expect(relicIds.has(pk.itemId)).toBe(true);
+      }
     }
 
-    // Dialogues cross-refs
-    expect(dialoguesData.npcs.length).toBe(3);
+    // Dialogues cross-refs (all 7 faction NPCs + L07 + C01 3 endings)
+    expect(dialoguesData.npcs.length).toBe(7);
     for (const npc of dialoguesData.npcs) {
       expect(factionIds.has(npc.factionId)).toBe(true);
       for (const rid of npc.rooms) {
@@ -205,13 +245,24 @@ describe('V4.0 Gilded Enclosure — All 9 JSON Data Contracts Integrity', () => 
       expect(npc.dialogues.tier1.length).toBeGreaterThan(0);
       expect(npc.dialogues.tier2.length).toBeGreaterThan(0);
       expect(npc.dialogues.tier3.length).toBeGreaterThan(0);
+      for (const line of npc.dialogues.tier0) {
+        expect(TIER0_SCIFI_SPOILER_RE.test(line)).toBe(false);
+      }
     }
     expect(roomIds.has(dialoguesData.l07AltarChoice.roomId)).toBe(true);
     expect(dialoguesData.l07AltarChoice.options.map((o) => o.id).sort()).toEqual(['restore', 'seal']);
+    expect(roomIds.has(dialoguesData.c01Endings.roomId)).toBe(true);
+    expect(dialoguesData.c01Endings.options.map((o) => o.id).sort()).toEqual([
+      'breaking_enclosure',
+      'gilded_slumber',
+      'new_covenant',
+    ]);
 
     // Quests cross-refs
     const flagSet = new Set(questsData.worldFlags);
     expect(questsData.diegeticTierProgression.map((d) => d.tier)).toEqual([0, 1, 2, 3]);
+    expect(questsData.quests.length).toBeGreaterThanOrEqual(6);
+    expect(questsData.endings.length).toBe(3);
     for (const q of questsData.quests) {
       for (const st of q.stages) {
         expect(roomIds.has(st.targetRoomId)).toBe(true);

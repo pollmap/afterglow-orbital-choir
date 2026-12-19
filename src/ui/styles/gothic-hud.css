@@ -40,9 +40,9 @@
   --ag-crimson-bright: #d94c4e;
   --ag-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
 
-  --ag-font-serif: 'Cinzel', 'Gowun Batang', 'Noto Serif KR', 'Batang', Georgia, serif;
-  --ag-font-body: 'Noto Serif KR', 'Malgun Gothic', 'Apple SD Gothic Neo', Georgia, serif;
-  --ag-font-mono: 'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace;
+  --ag-font-serif: 'AfterglowSerif', 'Noto Serif KR', 'Batang', Georgia, serif;
+  --ag-font-body: 'AfterglowSans', 'AfterglowSerif', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
+  --ag-font-mono: 'AfterglowSans', 'Cascadia Mono', 'Consolas', monospace;
 
   position: absolute;
   inset: 0;
@@ -63,6 +63,10 @@
 .ag-ui-root *::before,
 .ag-ui-root *::after {
   box-sizing: border-box;
+}
+
+.ag-ui-root [hidden] {
+  display: none !important;
 }
 
 /* --------------------------------------------------------------------------
@@ -694,8 +698,10 @@
 
 .ag-top-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  justify-content: flex-end;
+  gap: 5px;
 }
 
 .ag-icon-btn {
@@ -972,7 +978,7 @@
 .ag-area-banner {
   position: absolute;
   left: 50%;
-  top: 23%;
+  top: clamp(64px, 10%, 108px);
   transform: translate(-50%, -8px);
   z-index: 15;
   min-width: min(440px, 76%);
@@ -1020,11 +1026,11 @@
 
 .ag-toast-region {
   position: absolute;
-  top: clamp(14px, 2%, 24px);
+  top: clamp(158px, 22%, 216px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 25;
-  width: min(440px, 60%);
+  width: min(400px, 56%);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1195,6 +1201,22 @@
   cursor: not-allowed;
 }
 
+.is-gp-focused {
+  outline: 2px solid var(--ag-brass-bright) !important;
+  outline-offset: 2px;
+  box-shadow:
+    0 0 0 1px rgba(13, 12, 17, 0.9),
+    0 0 14px var(--ag-accent-glow) !important;
+}
+
+.ag-ui-root.theme-tier-2 .is-gp-focused,
+.ag-ui-root.theme-tier-3 .is-gp-focused {
+  outline-color: var(--ag-cyan) !important;
+  box-shadow:
+    0 0 0 1px rgba(8, 12, 17, 0.95),
+    0 0 16px rgba(89, 210, 232, 0.48) !important;
+}
+
 /* --------------------------------------------------------------------------
  * NPC Dialogue & L07 Choice Overlay
  * -------------------------------------------------------------------------- */
@@ -1338,13 +1360,20 @@
 
 .ag-dialogue-footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px 10px;
   padding-top: 6px;
   border-top: 1px solid rgba(255, 255, 255, 0.06);
   font-size: 11px;
   color: var(--ag-parchment-muted);
+}
+
+.ag-dialogue-footer-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 /* --------------------------------------------------------------------------
@@ -1408,8 +1437,9 @@
 
 .ag-tab-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   padding: 8px 18px 0;
   border-bottom: 1px solid var(--ag-border-soft);
   background: rgba(9, 8, 13, 0.55);
@@ -1418,16 +1448,17 @@
 
 .ag-tab-btn {
   pointer-events: auto;
-  padding: 8px 14px;
+  padding: 7px 11px;
   font-family: var(--ag-font-serif);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   color: var(--ag-parchment-muted);
   background: transparent;
   border: 1px solid transparent;
   border-bottom: 2px solid transparent;
   cursor: pointer;
+  white-space: nowrap;
   transition: color 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
 }
 
@@ -2041,10 +2072,18 @@
 
 .ag-title-topbar {
   display: flex;
-  align-items: flex-start;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 8px 16px;
   flex-shrink: 0;
+}
+
+.ag-title-topbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
 }
 
 .ag-title-brand {
@@ -2100,9 +2139,9 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(250px, 0.88fr) minmax(0, 1.32fr);
+  grid-template-columns: minmax(260px, 1.02fr) minmax(0, 1.18fr);
   gap: clamp(14px, 2vw, 28px);
-  align-items: stretch;
+  align-items: end;
 }
 
 /* Transparent left stage over the live Phaser Seraph + Character Pedestal */
@@ -2118,6 +2157,7 @@
 .ag-title-pedestal-plate {
   align-self: center;
   min-width: min(290px, 92%);
+  margin-bottom: 2px;
   text-align: center;
   padding: 8px 16px;
   background: linear-gradient(
@@ -2150,11 +2190,13 @@
 /* Right Gothic Selection Panel */
 .ag-title-panel {
   pointer-events: auto;
+  align-self: end;
+  max-height: 84%;
   display: flex;
   flex-direction: column;
-  gap: clamp(8px, 1.1vh, 13px);
-  padding: clamp(12px, 1.6%, 18px) clamp(14px, 1.8%, 22px);
-  background: rgba(13, 12, 17, 0.88);
+  gap: clamp(6px, 0.9vh, 10px);
+  padding: clamp(10px, 1.2%, 15px) clamp(12px, 1.5%, 18px);
+  background: rgba(13, 12, 17, 0.84);
   min-height: 0;
   overflow: hidden;
 }
@@ -2427,10 +2469,17 @@
 @media (max-width: 960px) {
   .ag-title-main {
     grid-template-columns: 1fr;
+    align-items: stretch;
   }
 
   .ag-title-stage {
     display: none;
+  }
+
+  .ag-title-panel {
+    align-self: stretch;
+    max-height: 100%;
+    overflow-y: auto;
   }
 
   .ag-title-stats {
@@ -2439,5 +2488,1226 @@
 
   .ag-title-loadout {
     grid-template-columns: 1fr;
+  }
+}
+
+/* --------------------------------------------------------------------------
+ * V4.0 Production UI Icons, Portraits, Endings & Modals
+ * -------------------------------------------------------------------------- */
+
+.ag-ui-icon {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+  display: block;
+  flex-shrink: 0;
+}
+
+.ag-ui-icon-sm {
+  width: 14px;
+  height: 14px;
+  object-fit: contain;
+  display: block;
+  flex-shrink: 0;
+}
+
+.ag-weapon-thumb {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+  border: 1px solid var(--ag-border-soft);
+  background: rgba(9, 8, 13, 0.85);
+  padding: 2px;
+  flex-shrink: 0;
+}
+
+.ag-weapon-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ag-level-badge {
+  font-family: var(--ag-font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border: 1px solid var(--ag-border-soft);
+  background: rgba(184, 147, 82, 0.14);
+  color: var(--ag-accent);
+  white-space: nowrap;
+}
+
+.ag-riposte-prompt {
+  position: absolute;
+  left: 50%;
+  bottom: clamp(136px, 21%, 190px);
+  transform: translateX(-50%) translateY(6px);
+  z-index: 13;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 16px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #f8e5b0;
+  border-color: var(--ag-brass-bright);
+  box-shadow: 0 0 18px rgba(217, 182, 114, 0.45);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.15s ease, transform 0.15s ease, visibility 0.15s ease;
+}
+
+.ag-riposte-prompt.is-visible {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%) translateY(0);
+}
+
+/* Dialogue NPC Portrait Frame */
+.ag-dialogue-portrait-frame {
+  width: 64px;
+  height: 64px;
+  flex-shrink: 0;
+  border: 1px solid var(--ag-border);
+  background: radial-gradient(circle at 50% 35%, rgba(184, 147, 82, 0.18), rgba(9, 8, 13, 0.96));
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.7), 0 4px 12px rgba(0, 0, 0, 0.55);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+.ag-dialogue-portrait-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.ag-choice-grid.is-three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.ag-choice-card.is-ending-break:hover,
+.ag-choice-card.is-ending-break.is-selected {
+  border-color: #d94c4e;
+  background: rgba(158, 42, 43, 0.18);
+}
+
+.ag-choice-card.is-ending-covenant:hover,
+.ag-choice-card.is-ending-covenant.is-selected {
+  border-color: var(--ag-cyan);
+  background: rgba(89, 210, 232, 0.16);
+}
+
+/* Altar Level-Up / Equipment / Fast Travel Tabs */
+.ag-levelup-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(260px, 0.85fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.ag-levelup-attrs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ag-attr-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  background: rgba(12, 11, 17, 0.86);
+  border: 1px solid var(--ag-border-soft);
+}
+
+.ag-attr-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ag-attr-name {
+  font-family: var(--ag-font-serif);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ag-parchment);
+}
+
+.ag-attr-desc {
+  font-size: 11px;
+  color: var(--ag-parchment-muted);
+}
+
+.ag-attr-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.ag-attr-val {
+  font-family: var(--ag-font-mono);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ag-accent);
+  min-width: 34px;
+  text-align: center;
+}
+
+.ag-stats-summary-card {
+  padding: 12px 14px;
+  background: rgba(11, 10, 16, 0.86);
+  border: 1px solid var(--ag-border-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ag-stat-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.ag-stat-line-k {
+  color: var(--ag-parchment-muted);
+}
+
+.ag-stat-line-v {
+  font-family: var(--ag-font-mono);
+  font-weight: 700;
+  color: var(--ag-parchment);
+}
+
+.ag-stat-preview {
+  color: var(--ag-cyan);
+  margin-left: 6px;
+}
+
+.ag-equip-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ag-equip-card {
+  pointer-events: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  padding: 10px 12px;
+  background: rgba(12, 11, 17, 0.88);
+  border: 1px solid var(--ag-border-soft);
+  color: var(--ag-parchment);
+  cursor: pointer;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  transition: border-color 0.18s ease, background-color 0.18s ease;
+}
+
+.ag-equip-card:hover:not(:disabled),
+.ag-equip-card:focus-visible:not(:disabled) {
+  outline: none;
+  border-color: var(--ag-brass-bright);
+  background: rgba(184, 147, 82, 0.13);
+}
+
+.ag-equip-card.is-equipped {
+  border-color: var(--ag-accent);
+  background: rgba(184, 147, 82, 0.18);
+  box-shadow: inset 0 0 0 1px var(--ag-accent-glow);
+}
+
+.ag-equip-card:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ag-equip-icon {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  border: 1px solid var(--ag-border-soft);
+  background: #09080d;
+  padding: 4px;
+  flex-shrink: 0;
+}
+
+.ag-equip-meta {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ag-equip-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ag-equip-name,
+.ag-equip-title {
+  font-family: var(--ag-font-serif);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ag-parchment);
+  min-width: 0;
+  word-break: keep-all;
+}
+
+.ag-equip-badge {
+  font-size: 10px;
+  padding: 1px 6px;
+  border: 1px solid var(--ag-border-soft);
+  color: var(--ag-accent);
+  white-space: normal;
+  word-break: keep-all;
+  max-width: 100%;
+  line-height: 1.3;
+}
+
+.ag-equip-stats {
+  font-family: var(--ag-font-mono);
+  font-size: 10.5px;
+  color: var(--ag-parchment-muted);
+}
+
+.ag-equip-desc {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ag-parchment-dim);
+}
+
+/* Travel Cards */
+.ag-travel-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ag-travel-card {
+  padding: 11px 13px;
+  background: rgba(12, 11, 17, 0.86);
+  border: 1px solid var(--ag-border-soft);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ag-travel-card.is-current {
+  border-color: var(--ag-accent);
+  background: rgba(184, 147, 82, 0.12);
+}
+
+/* Shared Secondary Modals (WorldMap, Equipment, Settings) */
+.ag-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 38;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(12px, 2.2%, 26px);
+  background: rgba(6, 5, 10, 0.82);
+  pointer-events: auto;
+}
+
+.ag-modal-backdrop.is-open {
+  display: flex;
+  animation: agFadeIn 0.2s ease;
+}
+
+.ag-modal-shell {
+  width: min(1040px, 95%);
+  height: min(650px, 91%);
+  display: flex;
+  flex-direction: column;
+  background: var(--ag-panel-elevated);
+  overflow: hidden;
+}
+
+.ag-modal-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 18px 16px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ag-border-soft) transparent;
+}
+
+/* World Map Modal */
+.ag-map-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(250px, 0.75fr);
+  gap: 14px;
+  height: 100%;
+  min-height: 440px;
+}
+
+.ag-map-canvas {
+  position: relative;
+  border: 1px solid var(--ag-border);
+  background: #0a090e;
+  overflow: hidden;
+  min-height: 420px;
+}
+
+.ag-map-backdrop-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.38;
+  pointer-events: none;
+}
+
+.ag-map-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.ag-map-node {
+  pointer-events: auto;
+  position: absolute;
+  transform: translate(-50%, -50%);
+  min-width: 72px;
+  max-width: 100px;
+  padding: 3px 5px;
+  background: rgba(13, 12, 18, 0.9);
+  border: 1px solid var(--ag-border-soft);
+  color: var(--ag-parchment);
+  font-size: 9.5px;
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  transition: border-color 0.16s ease, transform 0.16s ease, background-color 0.16s ease;
+}
+
+.ag-map-node:hover,
+.ag-map-node:focus-visible,
+.ag-map-node.is-selected {
+  outline: none;
+  border-color: var(--ag-brass-bright);
+  background: rgba(34, 28, 42, 0.96);
+  z-index: 4;
+}
+
+.ag-map-node.is-current {
+  border-color: var(--ag-cyan);
+  box-shadow: 0 0 12px rgba(89, 210, 232, 0.5);
+}
+
+.ag-map-node.is-undiscovered {
+  opacity: 0.52;
+  border-style: dashed;
+}
+
+.ag-map-node-badges {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 9px;
+  color: var(--ag-accent);
+}
+
+.ag-map-inspector {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  background: rgba(10, 9, 15, 0.86);
+  border: 1px solid var(--ag-border-soft);
+  overflow-y: auto;
+}
+
+/* Equipment Modal */
+.ag-equipment-layout {
+  display: grid;
+  grid-template-columns: minmax(220px, 0.72fr) minmax(0, 1.28fr);
+  gap: 16px;
+}
+
+.ag-equipment-columns {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* Settings & Keybind Modal */
+.ag-settings-layout {
+  display: grid;
+  grid-template-columns: minmax(250px, 0.82fr) minmax(0, 1.18fr);
+  gap: 16px;
+}
+
+.ag-settings-card {
+  padding: 12px 14px;
+  background: rgba(11, 10, 16, 0.86);
+  border: 1px solid var(--ag-border-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ag-setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.ag-keybind-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.ag-keybind-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  background: rgba(12, 11, 17, 0.86);
+  border: 1px solid var(--ag-border-soft);
+}
+
+.ag-keybind-row.is-listening {
+  border-color: var(--ag-cyan);
+  background: rgba(89, 210, 232, 0.14);
+}
+
+.ag-keybind-label {
+  font-size: 11.5px;
+  color: var(--ag-parchment);
+}
+
+.ag-keybind-keys {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+@media (max-width: 1100px) {
+  .ag-levelup-layout,
+  .ag-equip-grid,
+  .ag-travel-grid,
+  .ag-map-layout,
+  .ag-equipment-layout,
+  .ag-settings-layout,
+  .ag-keybind-list,
+  .ag-choice-grid.is-three {
+    grid-template-columns: 1fr;
+  }
+
+  .ag-map-layout {
+    height: auto;
+    min-height: 0;
+  }
+}
+
+/* --------------------------------------------------------------------------
+ * Mobile Portrait (<= 720px: 390x844, 360x800, 768px portrait)
+ * -------------------------------------------------------------------------- */
+@media (max-width: 720px) {
+  .ag-vitals {
+    top: 8px;
+    left: 8px;
+    width: min(202px, calc(54vw - 12px));
+    gap: 5px;
+  }
+
+  .ag-vitals-header {
+    padding: 5px 7px;
+    gap: 6px;
+  }
+
+  .ag-class-emblem {
+    width: 26px;
+    height: 26px;
+  }
+
+  .ag-class-emblem svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .ag-class-name {
+    font-size: 11.5px;
+  }
+
+  .ag-weapon-thumb {
+    width: 18px;
+    height: 18px;
+  }
+
+  .ag-weapon-label {
+    font-size: 10px;
+  }
+
+  .ag-bars-stack {
+    padding: 5px 7px 6px;
+    gap: 4px;
+  }
+
+  .ag-meter-meta,
+  .ag-meter-value {
+    font-size: 9.5px;
+  }
+
+  .ag-bar-track,
+  .ag-bar-resonance .ag-bar-track {
+    height: 8px;
+  }
+
+  .ag-bar-track.is-slim {
+    height: 6px;
+  }
+
+  .ag-quickslots {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .ag-rite-slot {
+    flex: 1 1 100%;
+    padding: 4px 7px;
+    gap: 6px;
+  }
+
+  .ag-rite-icon-wrap {
+    width: 26px;
+    height: 26px;
+  }
+
+  .ag-rite-name {
+    font-size: 10px;
+  }
+
+  .ag-mini-slot {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 4px 5px;
+  }
+
+  .ag-mini-slot-val {
+    font-size: 11px;
+  }
+
+  .ag-mini-slot-sub {
+    font-size: 9px;
+  }
+
+  .ag-zone-cluster {
+    top: 8px;
+    right: 8px;
+    max-width: min(172px, calc(45vw - 12px));
+    gap: 5px;
+  }
+
+  .ag-zone-card {
+    padding: 5px 8px;
+    max-width: 100%;
+  }
+
+  .ag-room-name {
+    font-size: 11px;
+    white-space: normal;
+    word-break: keep-all;
+  }
+
+  .ag-tier-badge {
+    padding: 2px 6px;
+    font-size: 9.5px;
+  }
+
+  .ag-sky-alert {
+    padding: 4px 7px;
+    gap: 5px;
+  }
+
+  .ag-sky-label {
+    font-size: 10px;
+  }
+
+  .ag-sky-sub {
+    font-size: 9px;
+  }
+
+  .ag-top-actions {
+    gap: 4px;
+  }
+
+  .ag-icon-btn {
+    padding: 3px 6px;
+    font-size: 10px;
+    gap: 3px;
+  }
+
+  .ag-icon-btn .ag-keycap {
+    display: none;
+  }
+
+  .ag-boss-bar {
+    width: calc(100% - 16px);
+    bottom: 8px;
+    padding: 7px 10px;
+  }
+
+  .ag-boss-name {
+    font-size: 13px;
+  }
+
+  .ag-interact-prompt {
+    bottom: clamp(84px, 14vh, 118px);
+    max-width: calc(100% - 20px);
+    padding: 5px 10px;
+    font-size: 11.5px;
+  }
+
+  .ag-riposte-prompt {
+    bottom: clamp(122px, 21vh, 162px);
+    max-width: calc(100% - 20px);
+    padding: 5px 12px;
+    font-size: 12px;
+  }
+
+  .ag-area-banner {
+    min-width: 0;
+    width: calc(100% - 20px);
+    top: 56%;
+    transform: translate(-50%, calc(-50% - 8px));
+    padding: 10px 14px;
+  }
+
+  .ag-area-banner.is-visible {
+    transform: translate(-50%, -50%);
+  }
+
+  .ag-toast-region {
+    width: min(360px, calc(100% - 20px));
+    top: auto;
+    bottom: 84px;
+  }
+
+  .ag-controls-legend {
+    right: 8px;
+    bottom: 8px;
+    width: min(260px, calc(100% - 16px));
+    max-height: 45dvh;
+    overflow-y: auto;
+  }
+
+  .ag-state-overlay {
+    padding: 14px;
+  }
+
+  .ag-state-band {
+    width: 100%;
+    padding: 16px 14px;
+  }
+
+  .ag-title-overlay {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  .ag-title-heading {
+    font-size: clamp(17px, 4.8vw, 22px);
+    letter-spacing: 0.08em;
+  }
+
+  .ag-title-sub {
+    font-size: 9.5px;
+    letter-spacing: 0.14em;
+  }
+
+  .ag-title-lab-btn {
+    padding: 4px 8px;
+    font-size: 10.5px;
+  }
+
+  .ag-title-panel {
+    padding: 10px;
+    gap: 8px;
+  }
+
+  .ag-title-panel-head {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .ag-title-class-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .ag-title-class-btn {
+    padding: 6px 7px;
+    gap: 6px;
+  }
+
+  .ag-title-class-emblem {
+    width: 22px;
+    height: 22px;
+  }
+
+  .ag-title-dossier {
+    flex: 0 0 auto;
+    overflow-y: visible;
+    padding: 8px 10px;
+    gap: 8px;
+  }
+
+  .ag-title-actions {
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .ag-title-cta,
+  .ag-title-continue {
+    flex: none;
+    width: 100%;
+    padding: 8px 12px;
+  }
+
+  .ag-title-footer-hint {
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    font-size: 10px;
+  }
+
+  .ag-altar-backdrop,
+  .ag-modal-backdrop {
+    padding: 8px;
+  }
+
+  .ag-altar-modal,
+  .ag-modal-shell {
+    width: 100%;
+    height: 100%;
+    max-height: 100%;
+  }
+
+  .ag-altar-header {
+    padding: 8px 12px;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .ag-altar-title {
+    font-size: 14px;
+  }
+
+  .ag-tab-bar {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    gap: 4px;
+    padding: 6px 10px;
+  }
+
+  .ag-tab-btn {
+    padding: 5px 8px;
+    font-size: 10.5px;
+    white-space: normal;
+  }
+
+  .ag-altar-body,
+  .ag-modal-body {
+    padding: 10px 12px 14px;
+  }
+
+  .ag-rest-banner {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 10px;
+  }
+
+  .ag-class-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ag-attr-row,
+  .ag-travel-card,
+  .ag-setting-row,
+  .ag-keybind-row {
+    flex-wrap: wrap;
+    gap: 6px 8px;
+  }
+
+  .ag-circuit-grid {
+    gap: 4px;
+    padding: 6px;
+  }
+
+  .ag-circuit-cell {
+    min-height: 50px;
+  }
+
+  .ag-map-canvas {
+    min-height: 270px;
+    height: 310px;
+  }
+
+  .ag-map-node {
+    min-width: 52px;
+    max-width: 76px;
+    font-size: 8.5px;
+    padding: 2px 3px;
+  }
+
+  .ag-dialogue-layer {
+    padding: 8px;
+  }
+
+  .ag-dialogue-box {
+    width: 100%;
+    max-height: calc(100% - 8px);
+    overflow-y: auto;
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  .ag-dialogue-portrait-frame {
+    width: 48px;
+    height: 48px;
+  }
+}
+
+/* --------------------------------------------------------------------------
+ * Compact Mobile Landscape (<= 520px height: 844x390, 667x375, etc.)
+ * -------------------------------------------------------------------------- */
+@media (max-height: 520px) {
+  .ag-vitals {
+    top: 8px;
+    left: 8px;
+    width: clamp(228px, 31vw, 310px);
+    gap: 4px;
+  }
+
+  .ag-vitals-header {
+    padding: 4px 8px;
+    gap: 7px;
+  }
+
+  .ag-class-emblem {
+    width: 26px;
+    height: 26px;
+  }
+
+  .ag-bars-stack {
+    padding: 4px 8px 5px;
+    gap: 3px;
+  }
+
+  .ag-bar-track,
+  .ag-bar-resonance .ag-bar-track {
+    height: 7px;
+  }
+
+  .ag-bar-track.is-slim {
+    height: 5px;
+  }
+
+  .ag-quickslots {
+    gap: 4px;
+  }
+
+  .ag-rite-slot {
+    padding: 4px 6px;
+    gap: 6px;
+  }
+
+  .ag-rite-icon-wrap {
+    width: 26px;
+    height: 26px;
+  }
+
+  .ag-mini-slot {
+    min-width: 44px;
+    padding: 3px 5px;
+  }
+
+  .ag-zone-cluster {
+    top: 8px;
+    right: 8px;
+    max-width: clamp(196px, 32vw, 300px);
+    gap: 4px;
+  }
+
+  .ag-zone-card {
+    padding: 4px 9px;
+  }
+
+  .ag-sky-alert {
+    padding: 3px 8px;
+  }
+
+  .ag-icon-btn {
+    padding: 3px 6px;
+    font-size: 10px;
+  }
+
+  .ag-boss-bar {
+    bottom: 8px;
+    width: min(560px, 66%);
+    padding: 6px 12px;
+    gap: 3px;
+  }
+
+  .ag-interact-prompt {
+    bottom: 72px;
+  }
+
+  .ag-riposte-prompt {
+    bottom: 108px;
+  }
+
+  .ag-toast-region {
+    top: 8px;
+    width: min(320px, 34vw);
+  }
+
+  .ag-title-overlay {
+    padding: 4px 12px;
+    gap: 3px;
+  }
+
+  .ag-title-topbar {
+    gap: 4px 12px;
+  }
+
+  .ag-title-brand {
+    flex-direction: row;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 2px 10px;
+  }
+
+  .ag-title-heading {
+    font-size: clamp(14px, 1.9vw, 18px);
+    line-height: 1.1;
+  }
+
+  .ag-title-sub {
+    font-size: 9px;
+    letter-spacing: 0.14em;
+  }
+
+  .ag-title-lab-btn {
+    padding: 3px 8px;
+    font-size: 10px;
+  }
+
+  .ag-title-main {
+    grid-template-columns: minmax(170px, 0.68fr) minmax(0, 1.52fr);
+    gap: 10px;
+    align-items: stretch;
+  }
+
+  .ag-title-stage {
+    display: flex;
+    min-width: 0;
+  }
+
+  .ag-title-pedestal-plate {
+    min-width: 0;
+    width: 100%;
+    padding: 4px 8px;
+  }
+
+  .ag-title-panel {
+    align-self: stretch;
+    max-height: 100%;
+    overflow-y: auto;
+    padding: 5px 9px;
+    gap: 3px;
+  }
+
+  .ag-title-panel-head {
+    padding-bottom: 2px;
+  }
+
+  .ag-title-panel-label {
+    font-size: 11px;
+  }
+
+  .ag-title-panel-hint {
+    font-size: 9px;
+  }
+
+  .ag-title-class-grid {
+    gap: 3px;
+  }
+
+  .ag-title-class-btn {
+    padding: 3px 6px;
+    gap: 5px;
+  }
+
+  .ag-title-class-emblem {
+    width: 19px;
+    height: 19px;
+  }
+
+  .ag-title-class-name {
+    font-size: 10.5px;
+  }
+
+  .ag-title-class-weapon {
+    font-size: 8.5px;
+    line-height: 1.1;
+  }
+
+  .ag-title-dossier {
+    flex: 0 0 auto;
+    overflow-y: visible;
+    padding: 4px 7px;
+    gap: 3px;
+  }
+
+  .ag-title-summary {
+    font-size: 10px;
+    line-height: 1.24;
+  }
+
+  .ag-title-stats {
+    gap: 4px;
+  }
+
+  .ag-title-stat {
+    padding: 2px 5px;
+    gap: 1px;
+  }
+
+  .ag-title-stat-label,
+  .ag-title-stat-val {
+    font-size: 9.5px;
+    line-height: 1.15;
+  }
+
+  .ag-title-loadout {
+    gap: 5px;
+  }
+
+  .ag-title-gear-box {
+    padding: 3px 6px;
+    gap: 1px;
+  }
+
+  .ag-title-gear-kicker {
+    font-size: 8.5px;
+    line-height: 1.1;
+  }
+
+  .ag-title-gear-name {
+    font-size: 10.5px;
+    line-height: 1.15;
+  }
+
+  .ag-title-gear-desc {
+    font-size: 9px;
+    line-height: 1.2;
+  }
+
+  .ag-title-actions {
+    gap: 6px;
+  }
+
+  .ag-title-cta,
+  .ag-title-continue {
+    padding: 4px 10px;
+    font-size: 11px;
+    line-height: 1.2;
+  }
+
+  .ag-title-continue-sub {
+    font-size: 9px;
+    line-height: 1.1;
+  }
+
+  .ag-title-footer-hint {
+    font-size: 9px;
+    line-height: 1.15;
+  }
+
+  .ag-altar-backdrop,
+  .ag-modal-backdrop {
+    padding: 8px;
+  }
+
+  .ag-altar-modal,
+  .ag-modal-shell {
+    width: 100%;
+    height: 100%;
+    max-height: 100%;
+  }
+
+  .ag-altar-header {
+    padding: 7px 12px;
+  }
+
+  .ag-tab-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding: 5px 12px 0;
+  }
+
+  .ag-altar-body,
+  .ag-modal-body {
+    padding: 10px 12px;
+  }
+
+  .ag-map-layout {
+    height: auto;
+    min-height: 0;
+  }
+
+  .ag-map-canvas {
+    min-height: 240px;
+    height: 260px;
+  }
+
+  .ag-dialogue-layer {
+    padding: 8px 14px;
+  }
+
+  .ag-dialogue-box {
+    max-height: calc(100% - 8px);
+    overflow-y: auto;
+    padding: 9px 14px;
+    gap: 7px;
+  }
+
+  .ag-dialogue-portrait-frame {
+    width: 46px;
+    height: 46px;
   }
 }

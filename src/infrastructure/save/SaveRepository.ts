@@ -2,6 +2,10 @@
  * AFTERGLOW: ORBITAL CHOIR V4.0 — GILDED ENCLOSURE
  * Versioned localStorage save persistence with safe error handling and runtime schema validation.
  */
+import {
+  createInitialLevelStats,
+  sanitizeLevelStats,
+} from '../../domain/progression/LevelingSystem';
 
 export const SAVE_SCHEMA_VERSION = '4.0' as const;
 export const DEFAULT_SAVE_STORAGE_KEY = 'afterglow_v4_save_slot_1';
@@ -9,6 +13,14 @@ export const DEFAULT_SAVE_STORAGE_KEY = 'afterglow_v4_save_slot_1';
 export type SaveAstrolabeTier = 0 | 1 | 2 | 3;
 export type SaveSkyAlertStage = 'grace' | 'gaze' | 'pruning';
 export type SaveL07Choice = 'none' | 'seal' | 'restore';
+
+export interface SavePlayerStats {
+  level: number;
+  vigor: number;
+  endurance: number;
+  might: number;
+  resonance: number;
+}
 
 export interface EquippedRelicPlacement {
   componentId: string;
@@ -46,6 +58,14 @@ export interface SaveGameData {
   bossDefeated: boolean;
   playTimeSec: number;
   updatedAtIso?: string;
+  equippedWeaponId?: string;
+  equippedRiteId?: string;
+  unlockedWeapons?: string[];
+  unlockedRites?: string[];
+  stats?: SavePlayerStats;
+  discoveredRooms?: string[];
+  defeatedBosses?: string[];
+  endingId?: string | null;
 }
 
 /** Narrow storage interface compatible with window.localStorage and in-memory test mocks. */
@@ -118,7 +138,7 @@ function sanitizeEquippedRelics(raw: unknown): EquippedRelicPlacement[] {
   return out;
 }
 
-function sanitizeCollectedRelics(raw: unknown): string[] {
+function sanitizeStringList(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
   const unique = new Set<string>();
   for (const entry of raw) {
@@ -127,6 +147,10 @@ function sanitizeCollectedRelics(raw: unknown): string[] {
     }
   }
   return [...unique];
+}
+
+function sanitizeOptionalId(raw: unknown): string | undefined {
+  return typeof raw === 'string' && raw.length > 0 ? raw : undefined;
 }
 
 function sanitizeResidueDrop(raw: unknown): ResidueDropRecord | null {
@@ -197,6 +221,27 @@ export function parseSaveGameData(raw: unknown): SaveGameData | null {
   const maxHp = Math.max(1, Math.round(raw.maxHp));
   const hp = Math.max(0, Math.min(maxHp, Math.round(raw.hp)));
 
+  const flags = sanitizeBooleanRecord(raw.flags);
+  const discoveredRoomsRaw = sanitizeStringList(raw.discoveredRooms);
+  const discoveredRooms =
+    discoveredRoomsRaw.length > 0
+      ? discoveredRoomsRaw
+      : raw.roomId === 'H01_BELLWETHER_HUB'
+        ? ['H01_BELLWETHER_HUB']
+        : ['H01_BELLWETHER_HUB', raw.roomId];
+
+  const defeatedBossesSet = new Set(sanitizeStringList(raw.defeatedBosses));
+  if (raw.bossDefeated || flags.flag_auriel_defeated) {
+    defeatedBossesSet.add('auriel_warden_04');
+  }
+  if (flags.flag_drainer_defeated) defeatedBossesSet.add('drainer_02');
+  if (flags.flag_orchard_defeated) defeatedBossesSet.add('orchard_prime');
+  if (flags.flag_vigil_defeated) defeatedBossesSet.add('vigil_nexus');
+  if (flags.flag_crown_defeated) defeatedBossesSet.add('golden_shepherd_crown');
+
+  const statsSanitized = sanitizeLevelStats(raw.stats);
+  const endingId = sanitizeOptionalId(raw.endingId) ?? null;
+
   return {
     schemaVersion: SAVE_SCHEMA_VERSION,
     classId: raw.classId,
@@ -211,15 +256,29 @@ export function parseSaveGameData(raw: unknown): SaveGameData | null {
     skyAlertStage: raw.skyAlertStage,
     skyHeat: Math.max(0, Math.min(100, raw.skyHeat)),
     l07Choice: raw.l07Choice,
-    flags: sanitizeBooleanRecord(raw.flags),
+    flags,
     factions: sanitizeNumberRecord(raw.factions),
     equippedRelics: sanitizeEquippedRelics(raw.equippedRelics),
-    collectedRelics: sanitizeCollectedRelics(raw.collectedRelics),
+    collectedRelics: sanitizeStringList(raw.collectedRelics),
     residueDrop: sanitizeResidueDrop(raw.residueDrop),
     residueCount: Math.max(0, Math.floor(raw.residueCount)),
     bossDefeated: raw.bossDefeated,
     playTimeSec: Math.max(0, raw.playTimeSec),
     updatedAtIso: typeof raw.updatedAtIso === 'string' ? raw.updatedAtIso : undefined,
+    equippedWeaponId: sanitizeOptionalId(raw.equippedWeaponId),
+    equippedRiteId: sanitizeOptionalId(raw.equippedRiteId),
+    unlockedWeapons: sanitizeStringList(raw.unlockedWeapons),
+    unlockedRites: sanitizeStringList(raw.unlockedRites),
+    stats: {
+      level: statsSanitized.level,
+      vigor: statsSanitized.vigor,
+      endurance: statsSanitized.endurance,
+      might: statsSanitized.might,
+      resonance: statsSanitized.resonance,
+    },
+    discoveredRooms,
+    defeatedBosses: [...defeatedBossesSet],
+    endingId,
   };
 }
 
@@ -228,6 +287,16 @@ export function createDefaultSaveData(
   overrides: Partial<Omit<SaveGameData, 'schemaVersion'>> = {},
 ): SaveGameData {
   const maxHp = overrides.maxHp ?? 110;
+  const stats = overrides.stats ? sanitizeLevelStats(overrides.stats) : createInitialLevelStats();
+  const discoveredRooms = overrides.discoveredRooms
+    ? sanitizeStringList(overrides.discoveredRooms)
+    : ['H01_BELLWETHER_HUB'];
+  const defeatedBosses = overrides.defeatedBosses
+    ? sanitizeStringList(overrides.defeatedBosses)
+    : overrides.bossDefeated
+      ? ['auriel_warden_04']
+      : [];
+
   return {
     schemaVersion: SAVE_SCHEMA_VERSION,
     classId: overrides.classId ?? 'wayfarer_knight',
@@ -258,6 +327,20 @@ export function createDefaultSaveData(
     bossDefeated: overrides.bossDefeated ?? false,
     playTimeSec: overrides.playTimeSec ?? 0,
     updatedAtIso: overrides.updatedAtIso,
+    equippedWeaponId: overrides.equippedWeaponId,
+    equippedRiteId: overrides.equippedRiteId,
+    unlockedWeapons: overrides.unlockedWeapons ? sanitizeStringList(overrides.unlockedWeapons) : [],
+    unlockedRites: overrides.unlockedRites ? sanitizeStringList(overrides.unlockedRites) : [],
+    stats: {
+      level: stats.level,
+      vigor: stats.vigor,
+      endurance: stats.endurance,
+      might: stats.might,
+      resonance: stats.resonance,
+    },
+    discoveredRooms: discoveredRooms.length > 0 ? discoveredRooms : ['H01_BELLWETHER_HUB'],
+    defeatedBosses,
+    endingId: overrides.endingId ?? null,
   };
 }
 

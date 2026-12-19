@@ -1,15 +1,18 @@
 import Phaser from 'phaser';
 import type { StoryState } from '../../domain/quests/StoryState';
 import {
+  getNpcAnimKey,
+  getNpcTextureKey,
   GOTHIC_CONDUIT_TILES,
   GOTHIC_LADDER_TILES,
-  GOTHIC_PALETTE,
   GOTHIC_PUDDLE_TILES,
   GOTHIC_RADIATION_TILES,
   GOTHIC_SOLID_TILES,
   GOTHIC_SPRITE_ASSETS,
-  GOTHIC_TILESET_META,
   GOTHIC_TILE,
+  GOTHIC_TILESET_META,
+  resolveZoneTilesetKey,
+  WORLD_PROP_ASSETS,
 } from '../vfx/GothicTileIndices';
 import { applyPhaser4LightingSafe, type ParallaxLightingController } from '../vfx/ParallaxLighting';
 import {
@@ -46,15 +49,49 @@ export const VERTICAL_SLICE_ROOM_MAPS: readonly RoomMapAssetInfo[] = [
   { roomId: 'L08_SHORTCUT_LIFT', key: 'map_L08', file: 'L08.json', path: 'maps/L08.json' },
 ];
 
+export const CAMPAIGN_ROOM_MAPS: readonly RoomMapAssetInfo[] = [
+  ...VERTICAL_SLICE_ROOM_MAPS,
+  { roomId: 'S02_FLOODED_SUBSTATION', key: 'map_S02', file: 'S02.json', path: 'maps/S02.json' },
+  { roomId: 'S03_PLATFORM_NINE', key: 'map_S03', file: 'S03.json', path: 'maps/S03.json' },
+  { roomId: 'F01_DRAIN_SHAFT', key: 'map_F01', file: 'F01.json', path: 'maps/F01.json' },
+  { roomId: 'F03_PUMP_CONDUIT', key: 'map_F03', file: 'F03.json', path: 'maps/F03.json' },
+  { roomId: 'G01_ORCHARD_CANOPY', key: 'map_G01', file: 'G01.json', path: 'maps/G01.json' },
+  { roomId: 'A04_HIGH_VIADUCT', key: 'map_A04', file: 'A04.json', path: 'maps/A04.json' },
+  { roomId: 'C01_CROWN_DOWNLINK', key: 'map_C01', file: 'C01.json', path: 'maps/C01.json' },
+];
+
 export const ROOM_MAP_BY_ID: Readonly<Record<string, RoomMapAssetInfo>> = Object.fromEntries(
-  VERTICAL_SLICE_ROOM_MAPS.map((entry) => [entry.roomId, entry]),
+  CAMPAIGN_ROOM_MAPS.map((entry) => [entry.roomId, entry]),
 );
+
+/** Resolves a room map path cleanly across root `/` and subpath hosts (e.g. GitHub Pages). */
+export function resolveRoomMapUrl(mapPath: string): string {
+  const clean = mapPath.replace(/^\/+/, '');
+  const rawBase =
+    typeof import.meta !== 'undefined' &&
+    (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL;
+  const base = typeof rawBase === 'string' && rawBase.length > 0 ? rawBase : './';
+  const normalizedBase = base.endsWith('/') ? base : `${base}/`;
+  if (normalizedBase === '/') {
+    return `./${clean}`;
+  }
+  return `${normalizedBase}${clean}`;
+}
 
 /** Convenience preloader helper for BootScene to queue all 10 Vertical Slice Tiled JSON maps. */
 export function preloadVerticalSliceMaps(scene: Phaser.Scene): void {
   for (const entry of VERTICAL_SLICE_ROOM_MAPS) {
     if (!scene.cache.tilemap.exists(entry.key)) {
-      scene.load.tilemapTiledJSON(entry.key, entry.path);
+      scene.load.tilemapTiledJSON(entry.key, resolveRoomMapUrl(entry.path));
+    }
+  }
+}
+
+/** Convenience preloader helper for BootScene to queue all 17 Campaign Tiled JSON maps. */
+export function preloadCampaignMaps(scene: Phaser.Scene): void {
+  for (const entry of CAMPAIGN_ROOM_MAPS) {
+    if (!scene.cache.tilemap.exists(entry.key)) {
+      scene.load.tilemapTiledJSON(entry.key, resolveRoomMapUrl(entry.path));
     }
   }
 }
@@ -106,6 +143,8 @@ export type InteractableKind =
   | 'relay_anchor'
   | 'relic'
   | 'tablet_pickup'
+  | 'weapon_pickup'
+  | 'rite_pickup'
   | 'shortcut_lever'
   | 'l07_console'
   | 'sealed_gate'
@@ -128,6 +167,8 @@ export interface InteractablePoint {
   readonly npcId?: string;
   readonly altarKind?: 'grounding' | 'relay';
   readonly relicId?: string;
+  readonly weaponId?: string;
+  readonly riteId?: string;
   readonly mythName?: string;
   readonly techName?: string;
   readonly itemId?: string;
@@ -163,6 +204,8 @@ export interface LoadRoomOptions {
   readonly renderPropVisuals?: boolean;
   readonly parallax?: ParallaxLightingController | null;
   readonly collectedRelics?: ReadonlySet<string> | readonly string[];
+  readonly collectedWeapons?: ReadonlySet<string> | readonly string[];
+  readonly collectedRites?: ReadonlySet<string> | readonly string[];
   readonly liftCallbacks?: LiftCallbacks;
   readonly shortcutCallbacks?: ShortcutFeedbackCallbacks;
 }
@@ -174,6 +217,7 @@ export interface LoadedRoom {
   readonly displayNameKo: string;
   readonly zone: string;
   readonly role: string;
+  readonly bossId?: string;
   readonly indoor: boolean;
   readonly tileSize: number;
   readonly widthInPixels: number;
@@ -371,122 +415,78 @@ function extractHorizontalHazardSegments(
 function createInteractablePropVisual(
   scene: Phaser.Scene,
   item: InteractablePoint,
+  enableLighting: boolean,
 ): Phaser.GameObjects.GameObject | undefined {
+  let visual: Phaser.GameObjects.Image | Phaser.GameObjects.Sprite | undefined;
+
   if (item.kind === 'altar') {
     if (scene.textures.exists(GOTHIC_SPRITE_ASSETS.altarBrazier.key)) {
-      return scene.add
+      visual = scene.add
         .image(item.centerX, item.bottomY, GOTHIC_SPRITE_ASSETS.altarBrazier.key)
         .setOrigin(0.5, 1)
         .setDepth(5);
     }
-    const g = scene.add.graphics().setDepth(5);
-    g.fillStyle(GOTHIC_PALETTE.stoneMid, 1);
-    g.fillRect(item.centerX - 24, item.bottomY - 26, 48, 26);
-    g.fillStyle(GOTHIC_PALETTE.amberTorch, 0.9);
-    g.fillCircle(item.centerX, item.bottomY - 36, 12);
-    return g;
-  }
-
-  if (item.kind === 'relay_anchor') {
+  } else if (item.kind === 'relay_anchor') {
     if (scene.textures.exists(GOTHIC_SPRITE_ASSETS.relayAnchor.key)) {
-      return scene.add
+      visual = scene.add
         .image(item.centerX, item.bottomY, GOTHIC_SPRITE_ASSETS.relayAnchor.key)
         .setOrigin(0.5, 1)
         .setDepth(5);
     }
-    const g = scene.add.graphics().setDepth(5);
-    g.fillStyle(GOTHIC_PALETTE.ironDark, 1);
-    g.fillRect(item.centerX - 8, item.bottomY - 64, 16, 64);
-    g.fillStyle(GOTHIC_PALETTE.telemetryCyan, 0.9);
-    g.fillCircle(item.centerX, item.bottomY - 70, 9);
-    return g;
+  } else if (item.kind === 'relic') {
+    if (scene.textures.exists(WORLD_PROP_ASSETS.relic.key)) {
+      visual = scene.add
+        .image(item.centerX, item.bottomY, WORLD_PROP_ASSETS.relic.key)
+        .setOrigin(0.5, 1)
+        .setDepth(7);
+    }
+  } else if (item.kind === 'tablet_pickup') {
+    if (scene.textures.exists(WORLD_PROP_ASSETS.tablet.key)) {
+      visual = scene.add
+        .image(item.centerX, item.bottomY, WORLD_PROP_ASSETS.tablet.key)
+        .setOrigin(0.5, 1)
+        .setDepth(7);
+    }
+  } else if (item.kind === 'l07_console') {
+    if (scene.textures.exists(WORLD_PROP_ASSETS.l07Console.key)) {
+      visual = scene.add
+        .image(item.centerX, item.bottomY, WORLD_PROP_ASSETS.l07Console.key)
+        .setOrigin(0.5, 1)
+        .setDepth(5);
+    }
+  } else if (item.kind === 'weapon_pickup') {
+    if (scene.textures.exists(WORLD_PROP_ASSETS.weaponPickup.key)) {
+      visual = scene.add
+        .image(item.centerX, item.bottomY, WORLD_PROP_ASSETS.weaponPickup.key)
+        .setOrigin(0.5, 1)
+        .setDepth(7);
+    }
+  } else if (item.kind === 'rite_pickup') {
+    if (scene.textures.exists(WORLD_PROP_ASSETS.ritePickup.key)) {
+      visual = scene.add
+        .image(item.centerX, item.bottomY, WORLD_PROP_ASSETS.ritePickup.key)
+        .setOrigin(0.5, 1)
+        .setDepth(7);
+    }
+  } else if (item.kind === 'npc' && item.npcId) {
+    const texKey = getNpcTextureKey(item.npcId);
+    if (scene.textures.exists(texKey)) {
+      const sprite = scene.add
+        .sprite(item.centerX, item.bottomY, texKey, 0)
+        .setOrigin(0.5, 1)
+        .setDepth(7);
+      const animKey = getNpcAnimKey(item.npcId);
+      if (scene.anims.exists(animKey)) {
+        sprite.play(animKey);
+      }
+      visual = sprite;
+    }
   }
 
-  if (item.kind === 'relic') {
-    const g = scene.add.graphics().setDepth(7);
-    const cy = item.bottomY - 22;
-    g.fillStyle(GOTHIC_PALETTE.radiantGold, 0.22);
-    g.fillCircle(item.centerX, cy, 18);
-    g.lineStyle(2, GOTHIC_PALETTE.tarnishedGold, 0.95);
-    g.strokeCircle(item.centerX, cy, 11);
-    g.fillStyle(GOTHIC_PALETTE.telemetryCyanBright, 0.92);
-    g.fillTriangle(item.centerX, cy - 9, item.centerX + 7, cy, item.centerX, cy + 9);
-    g.fillTriangle(item.centerX, cy - 9, item.centerX - 7, cy, item.centerX, cy + 9);
-    return g;
+  if (visual && enableLighting) {
+    applyPhaser4LightingSafe(scene, visual, true);
   }
-
-  if (item.kind === 'tablet_pickup') {
-    const g = scene.add.graphics().setDepth(7);
-    const cx = item.centerX;
-    const by = item.bottomY;
-    g.fillStyle(GOTHIC_PALETTE.telemetryCyan, 0.18);
-    g.fillCircle(cx, by - 18, 20);
-    // Dark silicon wafer disguised as a carved black sand tablet
-    g.fillStyle(0x141923, 1);
-    g.fillRoundedRect(cx - 12, by - 30, 24, 28, 3);
-    g.lineStyle(1.5, GOTHIC_PALETTE.tarnishedGold, 0.9);
-    g.strokeRoundedRect(cx - 12, by - 30, 24, 28, 3);
-    g.lineStyle(1, GOTHIC_PALETTE.telemetryCyanBright, 0.75);
-    g.lineBetween(cx - 7, by - 22, cx + 7, by - 22);
-    g.lineBetween(cx - 7, by - 16, cx + 5, by - 16);
-    g.lineBetween(cx - 4, by - 10, cx + 7, by - 10);
-    return g;
-  }
-
-  if (item.kind === 'l07_console') {
-    const g = scene.add.graphics().setDepth(5);
-    const cx = item.centerX;
-    const by = item.bottomY;
-    // Cathedral stone console housing with revealed brass/cyan relay terminal
-    g.fillStyle(GOTHIC_PALETTE.stoneDark, 1);
-    g.fillRoundedRect(cx - 34, by - 76, 68, 76, { tl: 14, tr: 14, bl: 2, br: 2 });
-    g.lineStyle(2, GOTHIC_PALETTE.tarnishedGold, 0.85);
-    g.strokeRoundedRect(cx - 34, by - 76, 68, 76, { tl: 14, tr: 14, bl: 2, br: 2 });
-    // Glowing cyan/amber diagnostic screen aperture
-    g.fillStyle(GOTHIC_PALETTE.telemetryCyanDeep, 0.95);
-    g.fillRect(cx - 20, by - 58, 40, 22);
-    g.lineStyle(1.5, GOTHIC_PALETTE.telemetryCyanBright, 0.9);
-    g.lineBetween(cx - 16, by - 47, cx - 6, by - 47);
-    g.lineBetween(cx - 6, by - 47, cx - 2, by - 54);
-    g.lineBetween(cx - 2, by - 54, cx + 4, by - 40);
-    g.lineBetween(cx + 4, by - 40, cx + 8, by - 47);
-    g.lineBetween(cx + 8, by - 47, cx + 16, by - 47);
-    // Brass astrolabe socket ring
-    g.lineStyle(2, GOTHIC_PALETTE.radiantGold, 0.9);
-    g.strokeCircle(cx, by - 20, 9);
-    return g;
-  }
-
-  if (item.kind === 'npc') {
-    // Diegetic robed Gothic NPC silhouette figure with faction accent
-    const g = scene.add.graphics().setDepth(7);
-    const cx = item.centerX;
-    const by = item.bottomY;
-    const isLina = item.npcId === 'lina_glasswright';
-    const isCassian = item.npcId === 'cassian_unbound';
-    const robeCol = isLina ? 0x1e354d : isCassian ? 0x2d1d33 : 0x2a272b;
-    const trimCol = isLina
-      ? GOTHIC_PALETTE.telemetryCyan
-      : isCassian
-        ? GOTHIC_PALETTE.liturgicalCrimson
-        : GOTHIC_PALETTE.tarnishedGold;
-
-    // Cloaked torso & hood
-    g.fillStyle(robeCol, 0.98);
-    g.fillTriangle(cx - 17, by, cx + 17, by, cx, by - 54);
-    g.fillCircle(cx, by - 52, 9);
-    g.lineStyle(2, trimCol, 0.85);
-    g.lineBetween(cx - 13, by - 3, cx + 13, by - 3);
-    g.lineBetween(cx, by - 44, cx, by - 6);
-    // Small hanging lantern / staff emblem
-    g.fillStyle(isLina ? GOTHIC_PALETTE.telemetryCyanBright : GOTHIC_PALETTE.amberTorch, 0.9);
-    g.fillCircle(cx + 14, by - 34, 4);
-    g.lineStyle(1.6, GOTHIC_PALETTE.ironHighlight, 0.85);
-    g.lineBetween(cx + 14, by, cx + 14, by - 48);
-    return g;
-  }
-
-  return undefined;
+  return visual;
 }
 
 function inferLiftInitialStop(entryDoorId: string | undefined, defaultStop: LiftStopId): LiftStopId {
@@ -497,9 +497,9 @@ function inferLiftInitialStop(entryDoorId: string | undefined, defaultStop: Lift
 }
 
 /**
- * Loads a Vertical Slice Tiled Orthogonal JSON room into a Phaser 4.3 Scene,
- * wiring layers, lighting, Arcade Physics solid/one-way collision, interactables,
- * hazard segments, shortcuts, and L08 vertical lift controller cleanly.
+ * Loads any Campaign or Vertical Slice Tiled Orthogonal JSON room into a Phaser 4.3 Scene,
+ * wiring biome-matched tilesets, layers, lighting, Arcade Physics solid/one-way collision,
+ * sprite-backed interactables, hazard segments, shortcuts, and L08 vertical lift controller cleanly.
  */
 export function loadRoom(
   scene: Phaser.Scene,
@@ -509,20 +509,27 @@ export function loadRoom(
 ): LoadedRoom {
   const mapKey = resolveTilemapKey(scene, roomId, options.tilemapKey);
   const map = scene.make.tilemap({ key: mapKey });
-  const tilesetKey = options.tilesetTextureKey ?? GOTHIC_TILESET_META.textureKey;
-  const tileset = map.addTilesetImage(GOTHIC_TILESET_META.name, tilesetKey);
-  if (!tileset) {
-    map.destroy();
-    throw new Error(
-      `RoomLoader: failed to bind tileset '${GOTHIC_TILESET_META.name}' with texture key '${tilesetKey}'`,
-    );
-  }
 
   const mapProps = parseTiledProperties(map as unknown as { properties?: unknown });
   const displayNameKo = asStr(mapProps.displayNameKo, roomId);
   const zone = asStr(mapProps.zone, 'OUTER_CAUSEWAY');
+  const tilesetZone = asStr(mapProps.tilesetZone, zone);
   const role = asStr(mapProps.role, 'traversal');
+  const mapBossId = asOptStr(mapProps.bossId);
   const indoor = asBool(mapProps.indoor, false);
+
+  const preferredBiomeKey = resolveZoneTilesetKey(tilesetZone);
+  const tilesetKey =
+    options.tilesetTextureKey ??
+    (scene.textures.exists(preferredBiomeKey) ? preferredBiomeKey : GOTHIC_TILESET_META.textureKey);
+  const tiledTilesetName = map.tilesets[0]?.name ?? GOTHIC_TILESET_META.name;
+  const tileset = map.addTilesetImage(tiledTilesetName, tilesetKey);
+  if (!tileset) {
+    map.destroy();
+    throw new Error(
+      `RoomLoader: failed to bind tileset '${tiledTilesetName}' with texture key '${tilesetKey}'`,
+    );
+  }
   const tileSize = map.tileWidth || GOTHIC_TILESET_META.tileWidth;
   const widthInPixels = map.widthInPixels;
   const heightInPixels = map.heightInPixels;
@@ -722,7 +729,7 @@ export function loadRoom(
           npcId,
         };
         if (renderProps) {
-          const vis = createInteractablePropVisual(scene, item);
+          const vis = createInteractablePropVisual(scene, item, enableLighting);
           if (vis) {
             (item as { visual?: Phaser.GameObjects.GameObject }).visual = vis;
             managedProps.push(vis);
@@ -752,7 +759,7 @@ export function loadRoom(
           altarKind,
         };
         if (renderProps) {
-          const vis = createInteractablePropVisual(scene, item);
+          const vis = createInteractablePropVisual(scene, item, enableLighting);
           if (vis) {
             (item as { visual?: Phaser.GameObjects.GameObject }).visual = vis;
             managedProps.push(vis);
@@ -786,7 +793,77 @@ export function loadRoom(
           techName,
         };
         if (renderProps && item.active) {
-          const vis = createInteractablePropVisual(scene, item);
+          const vis = createInteractablePropVisual(scene, item, enableLighting);
+          if (vis) {
+            (item as { visual?: Phaser.GameObjects.GameObject }).visual = vis;
+            managedProps.push(vis);
+          }
+        }
+        interactables.push(item);
+        break;
+      }
+
+      case 'weapon_pickup': {
+        const weaponId = asStr(props.weaponId, asStr(props.itemId, raw.name));
+        const alreadyCollected = hasRelic(options.collectedWeapons, weaponId);
+        const mythName = asStr(props.mythName, weaponId);
+        const techName = asStr(props.techName, mythName);
+        const labelKo = asStr(props.labelKo, `무기: ${mythName}`);
+        const item: InteractablePoint = {
+          id: `weapon:${weaponId}`,
+          kind: 'weapon_pickup',
+          labelKo,
+          promptTextKo: `[E] ${labelKo} 획득`,
+          x,
+          y,
+          width,
+          height,
+          centerX,
+          bottomY,
+          radiusPx: 66,
+          active: !alreadyCollected,
+          weaponId,
+          itemId: weaponId,
+          mythName,
+          techName,
+        };
+        if (renderProps && item.active) {
+          const vis = createInteractablePropVisual(scene, item, enableLighting);
+          if (vis) {
+            (item as { visual?: Phaser.GameObjects.GameObject }).visual = vis;
+            managedProps.push(vis);
+          }
+        }
+        interactables.push(item);
+        break;
+      }
+
+      case 'rite_pickup': {
+        const riteId = asStr(props.riteId, asStr(props.itemId, raw.name));
+        const alreadyCollected = hasRelic(options.collectedRites, riteId);
+        const mythName = asStr(props.mythName, riteId);
+        const techName = asStr(props.techName, mythName);
+        const labelKo = asStr(props.labelKo, `성술: ${mythName}`);
+        const item: InteractablePoint = {
+          id: `rite:${riteId}`,
+          kind: 'rite_pickup',
+          labelKo,
+          promptTextKo: `[E] ${labelKo} 습득`,
+          x,
+          y,
+          width,
+          height,
+          centerX,
+          bottomY,
+          radiusPx: 66,
+          active: !alreadyCollected,
+          riteId,
+          itemId: riteId,
+          mythName,
+          techName,
+        };
+        if (renderProps && item.active) {
+          const vis = createInteractablePropVisual(scene, item, enableLighting);
           if (vis) {
             (item as { visual?: Phaser.GameObjects.GameObject }).visual = vis;
             managedProps.push(vis);
@@ -817,7 +894,7 @@ export function loadRoom(
           flag,
         };
         if (renderProps && item.active) {
-          const vis = createInteractablePropVisual(scene, item);
+          const vis = createInteractablePropVisual(scene, item, enableLighting);
           if (vis) {
             (item as { visual?: Phaser.GameObjects.GameObject }).visual = vis;
             managedProps.push(vis);
@@ -884,7 +961,7 @@ export function loadRoom(
           flag: asOptStr(props.grantsFlag),
         };
         if (renderProps) {
-          const vis = createInteractablePropVisual(scene, item);
+          const vis = createInteractablePropVisual(scene, item, enableLighting);
           if (vis) {
             (item as { visual?: Phaser.GameObjects.GameObject }).visual = vis;
             managedProps.push(vis);
@@ -969,6 +1046,7 @@ export function loadRoom(
     displayNameKo,
     zone,
     role,
+    bossId: mapBossId ?? enemies.find((e) => e.isBoss)?.enemyId,
     indoor,
     tileSize,
     widthInPixels,
@@ -1077,7 +1155,14 @@ export function loadRoom(
     },
 
     consumeInteractable(id: string): void {
-      const target = interactables.find((item) => item.id === id || item.relicId === id || item.itemId === id);
+      const target = interactables.find(
+        (item) =>
+          item.id === id ||
+          item.relicId === id ||
+          item.weaponId === id ||
+          item.riteId === id ||
+          item.itemId === id,
+      );
       if (!target) return;
       target.active = false;
       if (target.visual) {

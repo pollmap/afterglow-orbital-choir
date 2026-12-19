@@ -200,6 +200,506 @@ export const GOTHIC_SPRITE_ASSETS = {
 
 export type GothicSpriteAssetId = keyof typeof GOTHIC_SPRITE_ASSETS;
 
+// ---------------------------------------------------------------------------
+// V4.0 Biome Tileset Manifest (`public/assets/tilesets/`)
+// ---------------------------------------------------------------------------
+export type BiomeZoneId =
+  | 'BELLWETHER'
+  | 'OUTER_CAUSEWAY'
+  | 'SUNKEN_CISTERN'
+  | 'GLASS_CLOISTER'
+  | 'ASH_MERIDIAN'
+  | 'WHITE_SPIRE';
+
+export interface BiomeTilesetAsset {
+  readonly zone: BiomeZoneId;
+  readonly bgSlug: 'bellwether' | 'causeway' | 'cistern' | 'cloister' | 'meridian' | 'spire';
+  readonly key: string;
+  readonly imagePath: string;
+  readonly normalMapPath: string;
+}
+
+export const BIOME_TILESET_MAP: Readonly<Record<BiomeZoneId, BiomeTilesetAsset>> = {
+  BELLWETHER: {
+    zone: 'BELLWETHER',
+    bgSlug: 'bellwether',
+    key: 'tileset_bellwether',
+    imagePath: 'assets/tilesets/tileset_bellwether.png',
+    normalMapPath: 'assets/tilesets/tileset_bellwether_n.png',
+  },
+  OUTER_CAUSEWAY: {
+    zone: 'OUTER_CAUSEWAY',
+    bgSlug: 'causeway',
+    key: 'tileset_causeway',
+    imagePath: 'assets/tilesets/tileset_causeway.png',
+    normalMapPath: 'assets/tilesets/tileset_causeway_n.png',
+  },
+  SUNKEN_CISTERN: {
+    zone: 'SUNKEN_CISTERN',
+    bgSlug: 'cistern',
+    key: 'tileset_cistern',
+    imagePath: 'assets/tilesets/tileset_cistern.png',
+    normalMapPath: 'assets/tilesets/tileset_cistern_n.png',
+  },
+  GLASS_CLOISTER: {
+    zone: 'GLASS_CLOISTER',
+    bgSlug: 'cloister',
+    key: 'tileset_cloister',
+    imagePath: 'assets/tilesets/tileset_cloister.png',
+    normalMapPath: 'assets/tilesets/tileset_cloister_n.png',
+  },
+  ASH_MERIDIAN: {
+    zone: 'ASH_MERIDIAN',
+    bgSlug: 'meridian',
+    key: 'tileset_meridian',
+    imagePath: 'assets/tilesets/tileset_meridian.png',
+    normalMapPath: 'assets/tilesets/tileset_meridian_n.png',
+  },
+  WHITE_SPIRE: {
+    zone: 'WHITE_SPIRE',
+    bgSlug: 'spire',
+    key: 'tileset_spire',
+    imagePath: 'assets/tilesets/tileset_spire.png',
+    normalMapPath: 'assets/tilesets/tileset_spire_n.png',
+  },
+};
+
+const ZONE_ALIAS_MAP: Readonly<Record<string, BiomeZoneId>> = {
+  BELLWETHER: 'BELLWETHER',
+  OUTER_CAUSEWAY: 'OUTER_CAUSEWAY',
+  CAUSEWAY: 'OUTER_CAUSEWAY',
+  SUNKEN_CISTERN: 'SUNKEN_CISTERN',
+  CISTERN: 'SUNKEN_CISTERN',
+  GLASS_CLOISTER: 'GLASS_CLOISTER',
+  CLOISTER: 'GLASS_CLOISTER',
+  ASH_MERIDIAN: 'ASH_MERIDIAN',
+  MERIDIAN: 'ASH_MERIDIAN',
+  WHITE_SPIRE: 'WHITE_SPIRE',
+  SPIRE: 'WHITE_SPIRE',
+};
+
+export function normalizeBiomeZone(zone: string | undefined): BiomeZoneId | null {
+  if (!zone) return null;
+  const norm = zone.trim().toUpperCase();
+  return ZONE_ALIAS_MAP[norm] ?? null;
+}
+
+export function resolveZoneTilesetKey(zone: string | undefined): string {
+  const biome = normalizeBiomeZone(zone);
+  if (biome) {
+    return BIOME_TILESET_MAP[biome].key;
+  }
+  return GOTHIC_TILESET_META.textureKey;
+}
+
+export function resolveZoneNormalMapPath(zone: string | undefined): string {
+  const biome = normalizeBiomeZone(zone);
+  if (biome) {
+    return BIOME_TILESET_MAP[biome].normalMapPath;
+  }
+  return GOTHIC_TILESET_META.normalMapPath;
+}
+
+export function resolveZoneParallaxSlug(zone: string | undefined): BiomeTilesetAsset['bgSlug'] {
+  const biome = normalizeBiomeZone(zone);
+  if (biome) {
+    return BIOME_TILESET_MAP[biome].bgSlug;
+  }
+  return 'causeway';
+}
+
+// ---------------------------------------------------------------------------
+// V4.0 Character, Enemy, Boss, NPC, Portrait, Weapon, Prop, VFX & UI Manifests
+// ---------------------------------------------------------------------------
+export interface SpritesheetManifestEntry {
+  readonly id: string;
+  readonly key: string;
+  readonly imagePath: string;
+  readonly normalMapPath?: string;
+  readonly frameWidth: number;
+  readonly frameHeight: number;
+}
+
+export interface ImageManifestEntry {
+  readonly id: string;
+  readonly key: string;
+  readonly path: string;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface AnimationFrameSpec {
+  readonly name: string;
+  readonly start: number;
+  readonly end: number;
+  readonly frameRate: number;
+  readonly repeat: number;
+}
+
+export const PLAYER_CLASS_IDS = [
+  'wayfarer_knight',
+  'choir_cleric',
+  'star_reader',
+  'inquisitor',
+  'leaden_penitent',
+  'excommunicated_blade',
+] as const;
+
+export type PlayerClassId = (typeof PLAYER_CLASS_IDS)[number];
+
+export const PLAYER_ANIM_SPECS: readonly AnimationFrameSpec[] = [
+  { name: 'idle', start: 0, end: 3, frameRate: 6, repeat: -1 },
+  { name: 'run', start: 4, end: 9, frameRate: 12, repeat: -1 },
+  { name: 'jump', start: 10, end: 11, frameRate: 10, repeat: 0 },
+  { name: 'fall', start: 12, end: 13, frameRate: 10, repeat: -1 },
+  { name: 'climb', start: 14, end: 15, frameRate: 8, repeat: -1 },
+  { name: 'light1', start: 16, end: 19, frameRate: 18, repeat: 0 },
+  { name: 'light2', start: 20, end: 23, frameRate: 18, repeat: 0 },
+  { name: 'light3', start: 24, end: 27, frameRate: 18, repeat: 0 },
+  { name: 'heavy_charge', start: 28, end: 30, frameRate: 8, repeat: 0 },
+  { name: 'guard', start: 31, end: 31, frameRate: 6, repeat: 0 },
+  { name: 'heavy_release', start: 32, end: 35, frameRate: 16, repeat: 0 },
+  { name: 'plunge', start: 36, end: 38, frameRate: 12, repeat: -1 },
+  { name: 'parry', start: 39, end: 39, frameRate: 12, repeat: 0 },
+  { name: 'dodge', start: 40, end: 43, frameRate: 16, repeat: 0 },
+  { name: 'riposte', start: 44, end: 47, frameRate: 14, repeat: 0 },
+  { name: 'rite', start: 48, end: 50, frameRate: 12, repeat: 0 },
+  { name: 'hurt', start: 51, end: 52, frameRate: 12, repeat: 0 },
+  { name: 'heal', start: 53, end: 55, frameRate: 10, repeat: 0 },
+  { name: 'death', start: 56, end: 59, frameRate: 8, repeat: 0 },
+  { name: 'guard_counter', start: 60, end: 63, frameRate: 16, repeat: 0 },
+];
+
+export const PLAYER_SPRITESHEET_ASSETS: Readonly<Record<PlayerClassId, SpritesheetManifestEntry>> = Object.fromEntries(
+  PLAYER_CLASS_IDS.map((id) => [
+    id,
+    {
+      id,
+      key: `char_${id}`,
+      imagePath: `assets/sprites/characters/${id}.png`,
+      normalMapPath: `assets/sprites/characters/${id}_n.png`,
+      frameWidth: 96,
+      frameHeight: 96,
+    },
+  ]),
+) as Readonly<Record<PlayerClassId, SpritesheetManifestEntry>>;
+
+export function getPlayerTextureKey(classId: string): string {
+  return `char_${classId}`;
+}
+
+export function getPlayerAnimKey(classId: string, anim: string): string {
+  return `${classId}:${anim}`;
+}
+
+export const WEAPON_ICON_IDS = [
+  'wayfarer_longsword',
+  'cathedral_mace',
+  'astral_rapier',
+  'cathedral_halberd',
+  'leaden_greatsword',
+  'curved_twin_daggers',
+  'cistern_flail',
+  'cloister_twinblade',
+  'meridian_greataxe',
+  'seraphic_estoc',
+  'sanctum_greathammer',
+  'eclipse_estoc',
+  'seraphic_relic_blade',
+] as const;
+
+export const WEAPON_ICON_ASSETS: Readonly<Record<string, ImageManifestEntry>> = Object.fromEntries(
+  WEAPON_ICON_IDS.map((id) => [
+    id,
+    {
+      id,
+      key: `weapon_${id}`,
+      path: `assets/sprites/weapons/${id}.png`,
+      width: 64,
+      height: 64,
+    },
+  ]),
+);
+
+export function getWeaponIconKey(weaponId: string): string {
+  return `weapon_${weaponId}`;
+}
+
+export const ZONE_ENEMY_IDS = [
+  'causeway_watcher',
+  'cathedral_sentinel',
+  'cistern_drudge',
+  'cloister_stalker',
+  'meridian_arbalist',
+  'spire_cantor',
+] as const;
+
+export type ZoneEnemyId = (typeof ZONE_ENEMY_IDS)[number];
+
+export const ENEMY_ANIM_SPECS: readonly AnimationFrameSpec[] = [
+  { name: 'idle', start: 0, end: 3, frameRate: 6, repeat: -1 },
+  { name: 'patrol', start: 4, end: 7, frameRate: 8, repeat: -1 },
+  { name: 'telegraph', start: 8, end: 11, frameRate: 10, repeat: 0 },
+  { name: 'attack', start: 12, end: 15, frameRate: 16, repeat: 0 },
+  { name: 'stagger', start: 16, end: 17, frameRate: 6, repeat: -1 },
+  { name: 'hurt', start: 18, end: 19, frameRate: 12, repeat: 0 },
+  { name: 'death', start: 20, end: 23, frameRate: 8, repeat: 0 },
+  { name: 'veil_broken_idle', start: 24, end: 27, frameRate: 8, repeat: -1 },
+  { name: 'veil_broken_attack', start: 28, end: 31, frameRate: 16, repeat: 0 },
+];
+
+export const ENEMY_SPRITESHEET_ASSETS: Readonly<Record<ZoneEnemyId, SpritesheetManifestEntry>> = Object.fromEntries(
+  ZONE_ENEMY_IDS.map((id) => [
+    id,
+    {
+      id,
+      key: `enemy_${id}`,
+      imagePath: `assets/sprites/enemies/${id}.png`,
+      normalMapPath: `assets/sprites/enemies/${id}_n.png`,
+      frameWidth: 96,
+      frameHeight: 96,
+    },
+  ]),
+) as Readonly<Record<ZoneEnemyId, SpritesheetManifestEntry>>;
+
+export function getEnemyTextureKey(enemyId: string): string {
+  return `enemy_${enemyId}`;
+}
+
+export function getEnemyAnimKey(enemyId: string, anim: string): string {
+  return `${enemyId}:${anim}`;
+}
+
+export const CAMPAIGN_BOSS_IDS = [
+  'auriel_warden_04',
+  'drainer_02',
+  'orchard_prime',
+  'vigil_nexus',
+  'golden_shepherd_crown',
+] as const;
+
+export type CampaignBossId = (typeof CAMPAIGN_BOSS_IDS)[number];
+
+export const BOSS_ANIM_SPECS: readonly AnimationFrameSpec[] = [
+  { name: 'idle', start: 0, end: 3, frameRate: 6, repeat: -1 },
+  { name: 'move', start: 4, end: 7, frameRate: 8, repeat: -1 },
+  { name: 'telegraph', start: 8, end: 11, frameRate: 10, repeat: 0 },
+  { name: 'attack_melee', start: 12, end: 15, frameRate: 15, repeat: 0 },
+  { name: 'attack_special', start: 16, end: 19, frameRate: 14, repeat: 0 },
+  { name: 'phase2_roar', start: 20, end: 23, frameRate: 10, repeat: 0 },
+  { name: 'stagger', start: 24, end: 25, frameRate: 6, repeat: -1 },
+  { name: 'veil_broken', start: 26, end: 29, frameRate: 8, repeat: -1 },
+  { name: 'death', start: 30, end: 31, frameRate: 6, repeat: 0 },
+  { name: 'veil_broken_attack', start: 32, end: 35, frameRate: 15, repeat: 0 },
+  { name: 'death_end', start: 36, end: 39, frameRate: 8, repeat: 0 },
+];
+
+export const BOSS_SPRITESHEET_ASSETS: Readonly<Record<CampaignBossId, SpritesheetManifestEntry>> = Object.fromEntries(
+  CAMPAIGN_BOSS_IDS.map((id) => [
+    id,
+    {
+      id,
+      key: `boss_${id}`,
+      imagePath: `assets/sprites/bosses/${id}.png`,
+      normalMapPath: `assets/sprites/bosses/${id}_n.png`,
+      frameWidth: 160,
+      frameHeight: 160,
+    },
+  ]),
+) as Readonly<Record<CampaignBossId, SpritesheetManifestEntry>>;
+
+export function getBossTextureKey(bossId: string): string {
+  return `boss_${bossId}`;
+}
+
+export function getBossAnimKey(bossId: string, anim: string): string {
+  return `${bossId}:${anim}`;
+}
+
+export const NPC_IDS = [
+  'marcus_ash_friar',
+  'lina_glasswright',
+  'cassian_unbound',
+  'aurelius_inquisitor',
+  'valerius_curia',
+  'bert_leaden_order',
+  'elena_cloister',
+] as const;
+
+export type NpcSpriteId = (typeof NPC_IDS)[number];
+
+export const NPC_SPRITESHEET_ASSETS: Readonly<Record<NpcSpriteId, SpritesheetManifestEntry>> = Object.fromEntries(
+  NPC_IDS.map((id) => [
+    id,
+    {
+      id,
+      key: `npc_${id}`,
+      imagePath: `assets/sprites/npcs/${id}.png`,
+      frameWidth: 64,
+      frameHeight: 96,
+    },
+  ]),
+) as Readonly<Record<NpcSpriteId, SpritesheetManifestEntry>>;
+
+export function getNpcTextureKey(npcId: string): string {
+  return `npc_${npcId}`;
+}
+
+export function getNpcAnimKey(npcId: string): string {
+  return `npc:${npcId}:idle`;
+}
+
+export const PORTRAIT_IDS = [...NPC_IDS, 'mora_astrolabe'] as const;
+
+export const PORTRAIT_ASSETS: Readonly<Record<string, ImageManifestEntry>> = Object.fromEntries(
+  PORTRAIT_IDS.map((id) => [
+    id,
+    {
+      id,
+      key: `portrait_${id}`,
+      path: `assets/portraits/${id}.png`,
+      width: 128,
+      height: 128,
+    },
+  ]),
+);
+
+export const WORLD_PROP_ASSETS = {
+  relic: {
+    key: 'prop_relic',
+    path: 'assets/sprites/props/prop_relic.png',
+    width: 40,
+    height: 40,
+  },
+  tablet: {
+    key: 'prop_tablet',
+    path: 'assets/sprites/props/prop_tablet.png',
+    width: 44,
+    height: 40,
+  },
+  l07Console: {
+    key: 'prop_l07_console',
+    path: 'assets/sprites/props/prop_l07_console.png',
+    width: 88,
+    height: 104,
+  },
+  weaponPickup: {
+    key: 'prop_weapon_pickup',
+    path: 'assets/sprites/props/prop_weapon_pickup.png',
+    width: 48,
+    height: 48,
+  },
+  ritePickup: {
+    key: 'prop_rite_pickup',
+    path: 'assets/sprites/props/prop_rite_pickup.png',
+    width: 48,
+    height: 48,
+  },
+  shortcutLever: {
+    key: 'prop_shortcut_lever',
+    path: 'assets/sprites/props/prop_shortcut_lever.png',
+    frameWidth: 44,
+    frameHeight: 64,
+  },
+} as const;
+
+export const VFX_SHEET_ASSETS = {
+  slash: {
+    key: 'vfx_slash_sheet',
+    animKey: 'vfx:slash',
+    path: 'assets/sprites/vfx_slash_sheet.png',
+    frameWidth: 128,
+    frameHeight: 128,
+    frameCount: 6,
+    frameRate: 24,
+    repeat: 0,
+  },
+  parryBurst: {
+    key: 'vfx_parry_burst',
+    animKey: 'vfx:parry_burst',
+    path: 'assets/sprites/vfx_parry_burst.png',
+    frameWidth: 96,
+    frameHeight: 96,
+    frameCount: 5,
+    frameRate: 22,
+    repeat: 0,
+  },
+  riposteFlash: {
+    key: 'vfx_riposte_flash',
+    animKey: 'vfx:riposte_flash',
+    path: 'assets/sprites/vfx_riposte_flash.png',
+    frameWidth: 128,
+    frameHeight: 128,
+    frameCount: 6,
+    frameRate: 20,
+    repeat: 0,
+  },
+  plungeShockwave: {
+    key: 'vfx_plunge_shockwave',
+    animKey: 'vfx:plunge_shockwave',
+    path: 'assets/sprites/vfx_plunge_shockwave.png',
+    frameWidth: 160,
+    frameHeight: 64,
+    frameCount: 4,
+    frameRate: 18,
+    repeat: 0,
+  },
+  projectileBolt: {
+    key: 'vfx_projectile_bolt',
+    animKey: 'vfx:projectile_bolt',
+    path: 'assets/sprites/vfx_projectile_bolt.png',
+    frameWidth: 48,
+    frameHeight: 48,
+    frameCount: 4,
+    frameRate: 14,
+    repeat: -1,
+  },
+} as const;
+
+export const UI_ICON_ASSETS = {
+  chalice: { key: 'icon_chalice', path: 'assets/ui/icon_chalice.png', width: 64, height: 64 },
+  remnant: { key: 'icon_remnant', path: 'assets/ui/icon_remnant.png', width: 64, height: 64 },
+  map: { key: 'icon_map', path: 'assets/ui/icon_map.png', width: 64, height: 64 },
+  equip: { key: 'icon_equip', path: 'assets/ui/icon_equip.png', width: 64, height: 64 },
+  altar: { key: 'icon_altar', path: 'assets/ui/icon_altar.png', width: 64, height: 64 },
+  crestBrassFrame: { key: 'crest_brass_frame', path: 'assets/ui/crest_brass_frame.png', width: 64, height: 64 },
+  worldMapBackdrop: { key: 'world_map_backdrop', path: 'assets/ui/world_map_backdrop.png', width: 1024, height: 640 },
+} as const;
+
+export interface ParallaxBackgroundTriplet {
+  readonly zone: BiomeZoneId;
+  readonly slug: BiomeTilesetAsset['bgSlug'];
+  readonly skyKey: string;
+  readonly skyPath: string;
+  readonly farKey: string;
+  readonly farPath: string;
+  readonly midKey: string;
+  readonly midPath: string;
+}
+
+export const PARALLAX_BG_ASSETS: Readonly<Record<BiomeZoneId, ParallaxBackgroundTriplet>> = Object.fromEntries(
+  (Object.values(BIOME_TILESET_MAP) as readonly BiomeTilesetAsset[]).map((entry) => [
+    entry.zone,
+    {
+      zone: entry.zone,
+      slug: entry.bgSlug,
+      skyKey: `bg_${entry.bgSlug}_sky`,
+      skyPath: `assets/backgrounds/bg_${entry.bgSlug}_sky.png`,
+      farKey: `bg_${entry.bgSlug}_far`,
+      farPath: `assets/backgrounds/bg_${entry.bgSlug}_far.png`,
+      midKey: `bg_${entry.bgSlug}_mid`,
+      midPath: `assets/backgrounds/bg_${entry.bgSlug}_mid.png`,
+    },
+  ]),
+) as Readonly<Record<BiomeZoneId, ParallaxBackgroundTriplet>>;
+
+export const TITLE_KEY_ART_ASSET = {
+  key: 'title_seraph_key',
+  path: 'assets/backgrounds/title_seraph_key.png',
+  width: 1280,
+  height: 720,
+} as const;
+
 /**
  * Dual-layer V4.0 visual palette:
  * - Tier 0/1 (Gilded Enclosure medieval myth): obsidian shadow, weathered ashlar, tarnished gold, liturgical crimson, warm lantern amber.

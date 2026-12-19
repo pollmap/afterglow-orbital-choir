@@ -4,7 +4,9 @@
 
 :root {
   color-scheme: dark;
-  font-family: 'Noto Serif KR', 'Malgun Gothic', Inter, ui-sans-serif, system-ui, sans-serif;
+  --ag-font-serif: 'AfterglowSerif', 'Noto Serif KR', 'Batang', Georgia, serif;
+  --ag-font-body: 'AfterglowSans', 'AfterglowSerif', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
+  font-family: var(--ag-font-serif);
   background: #0d0c11;
   color: #e8dfd0;
 }
@@ -28,8 +30,10 @@ body {
 #app {
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   margin: 0;
-  padding: 0;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+    env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -38,7 +42,11 @@ body {
 
 .game-shell {
   width: min(100vw, calc(100vh * 16 / 9));
+  width: min(100vw, calc(100dvh * 16 / 9));
   height: min(100vh, calc(100vw * 9 / 16));
+  height: min(100dvh, calc(100vw * 9 / 16));
+  max-width: 100%;
+  max-height: 100%;
   margin: 0;
   padding: 0;
   border: 0;
@@ -47,6 +55,13 @@ body {
   align-items: center;
   justify-content: center;
   overflow: hidden;
+}
+
+@media (max-width: 720px), (max-height: 520px), (max-aspect-ratio: 99/100) {
+  .game-shell {
+    width: 100%;
+    height: 100%;
+  }
 }
 
 #game {

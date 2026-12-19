@@ -104,6 +104,249 @@
           ]
         }
       ]
+    },
+    {
+      "id": "cistern_drudge",
+      "mythName": "수몰당의 연옥수",
+      "techName": "고준위 침전 수문 정비기 (Sluice Drudge)",
+      "role": "melee_hazard",
+      "maxHp": 115,
+      "maxPosture": 80,
+      "maxVeil": 60,
+      "veilBrokenDurationSec": 2.5,
+      "moveSpeedPx": 98,
+      "aggroRangePx": 290,
+      "attackRangePx": 98,
+      "residueDrop": 170,
+      "states": [
+        "Dormant",
+        "Alert",
+        "Telegraph",
+        "Attack",
+        "Recovery",
+        "VeilBroken",
+        "Stagger",
+        "Disabled"
+      ],
+      "attacks": [
+        {
+          "id": "sludge_censer_slam",
+          "nameKo": "납향로 내려치기",
+          "startupFrames": 28,
+          "activeFrames": 7,
+          "recoveryFrames": 42,
+          "damage": 18,
+          "postureDamage": 26,
+          "rangePx": 102,
+          "isProjectile": false,
+          "parryable": true,
+          "interruptibleByPulse": false,
+          "telegraphCues": [
+            "emerald_censer_flare",
+            "chain_rattle"
+          ]
+        },
+        {
+          "id": "corrosive_vent_sweep",
+          "nameKo": "독기 쇄도 베기",
+          "startupFrames": 24,
+          "activeFrames": 6,
+          "recoveryFrames": 38,
+          "damage": 15,
+          "postureDamage": 20,
+          "rangePx": 96,
+          "isProjectile": false,
+          "parryable": true,
+          "interruptibleByPulse": true,
+          "telegraphCues": [
+            "steam_hiss_warning",
+            "amber_halo_flare"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cloister_stalker",
+      "mythName": "유리 회랑의 그림자 추적자",
+      "techName": "위상 굴절 은폐 감찰 유닛 (Cloister Stalker)",
+      "role": "agile_melee",
+      "maxHp": 120,
+      "maxPosture": 72,
+      "maxVeil": 70,
+      "veilBrokenDurationSec": 2.4,
+      "moveSpeedPx": 165,
+      "aggroRangePx": 340,
+      "attackRangePx": 112,
+      "residueDrop": 210,
+      "states": [
+        "Dormant",
+        "Alert",
+        "Telegraph",
+        "Attack",
+        "Recovery",
+        "VeilBroken",
+        "Stagger",
+        "Disabled"
+      ],
+      "attacks": [
+        {
+          "id": "prism_blade_lunge",
+          "nameKo": "유리 단검 쇄도",
+          "startupFrames": 18,
+          "activeFrames": 5,
+          "recoveryFrames": 30,
+          "damage": 18,
+          "postureDamage": 18,
+          "rangePx": 118,
+          "isProjectile": false,
+          "parryable": true,
+          "interruptibleByPulse": true,
+          "telegraphCues": [
+            "prism_glint_flash",
+            "glass_chime_snap"
+          ]
+        },
+        {
+          "id": "shattered_mirror_flurry",
+          "nameKo": "거울 파편 연격",
+          "startupFrames": 22,
+          "activeFrames": 7,
+          "recoveryFrames": 36,
+          "damage": 22,
+          "postureDamage": 24,
+          "rangePx": 106,
+          "isProjectile": false,
+          "parryable": true,
+          "interruptibleByPulse": false,
+          "telegraphCues": [
+            "twin_blade_cross",
+            "glass_chime_snap"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "meridian_arbalist",
+      "mythName": "잿빛 고원의 석궁수",
+      "techName": "고압 전자기 레일 사수 (Meridian Arbalist)",
+      "role": "ranged_artillery",
+      "maxHp": 130,
+      "maxPosture": 75,
+      "maxVeil": 75,
+      "veilBrokenDurationSec": 2.6,
+      "moveSpeedPx": 105,
+      "aggroRangePx": 440,
+      "attackRangePx": 380,
+      "residueDrop": 260,
+      "states": [
+        "Dormant",
+        "Scan",
+        "Alert",
+        "Telegraph",
+        "Attack",
+        "Recovery",
+        "VeilBroken",
+        "Stagger",
+        "Disabled"
+      ],
+      "attacks": [
+        {
+          "id": "meridian_volt_bolt",
+          "nameKo": "자오선 뇌격 시위",
+          "startupFrames": 38,
+          "activeFrames": 6,
+          "recoveryFrames": 38,
+          "damage": 21,
+          "postureDamage": 20,
+          "rangePx": 400,
+          "isProjectile": true,
+          "projectileSpeedPx": 560,
+          "parryable": true,
+          "interruptibleByPulse": true,
+          "telegraphCues": [
+            "vermilion_aim_thread",
+            "coil_whine_pitch"
+          ]
+        },
+        {
+          "id": "butt_stock_bash",
+          "nameKo": "석궁 개머리판 강타",
+          "startupFrames": 20,
+          "activeFrames": 5,
+          "recoveryFrames": 34,
+          "damage": 16,
+          "postureDamage": 22,
+          "rangePx": 86,
+          "isProjectile": false,
+          "parryable": true,
+          "interruptibleByPulse": false,
+          "telegraphCues": [
+            "amber_halo_flare",
+            "heavy_iron_clank"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "spire_cantor",
+      "mythName": "백탑의 황금 성가대원",
+      "techName": "CANTICLE 상층 공명 감찰기 (Spire Cantor)",
+      "role": "elite_hybrid",
+      "maxHp": 175,
+      "maxPosture": 105,
+      "maxVeil": 90,
+      "veilBrokenDurationSec": 2.8,
+      "moveSpeedPx": 130,
+      "aggroRangePx": 380,
+      "attackRangePx": 260,
+      "residueDrop": 360,
+      "states": [
+        "Dormant",
+        "Alert",
+        "Telegraph",
+        "Attack",
+        "Recovery",
+        "VeilBroken",
+        "Stagger",
+        "Disabled"
+      ],
+      "attacks": [
+        {
+          "id": "canticle_chord_beam",
+          "nameKo": "성가의 규탄 광선",
+          "startupFrames": 34,
+          "activeFrames": 6,
+          "recoveryFrames": 38,
+          "damage": 24,
+          "postureDamage": 22,
+          "rangePx": 320,
+          "isProjectile": true,
+          "projectileSpeedPx": 520,
+          "parryable": true,
+          "interruptibleByPulse": true,
+          "telegraphCues": [
+            "golden_choir_halo",
+            "organ_chord_swell"
+          ]
+        },
+        {
+          "id": "seraphic_censer_cleave",
+          "nameKo": "성가대의 황금 낫질",
+          "startupFrames": 26,
+          "activeFrames": 6,
+          "recoveryFrames": 40,
+          "damage": 26,
+          "postureDamage": 30,
+          "rangePx": 116,
+          "isProjectile": false,
+          "parryable": true,
+          "interruptibleByPulse": false,
+          "telegraphCues": [
+            "overhead_gold_glint",
+            "brass_bell_toll"
+          ]
+        }
+      ]
     }
   ],
   "bosses": [
@@ -196,6 +439,321 @@
           "parryable": false,
           "interruptibleByPulse": true,
           "pulseInterruptStaggerFrames": 150,
+          "exposesMechanicalCoreOnVeilBreak": true,
+          "telegraphCues": [
+            "floor_rune_lane_glow",
+            "60hz_organ_hum"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "drainer_02",
+      "mythName": "수몰당의 배수 심판관, 드레이너",
+      "techName": "지하 배수·고준위 차폐 통제기 DRAINER-02",
+      "arenaRoomId": "F03_PUMP_CONDUIT",
+      "maxHp": 1350,
+      "maxPosture": 200,
+      "maxVeil": 110,
+      "veilBrokenDurationSec": 3.2,
+      "phase2HpRatio": 0.45,
+      "disruptionResistanceCooldownSec": 4.5,
+      "moveSpeedPx": 135,
+      "aggroRangePx": 540,
+      "attackRangePx": 155,
+      "residueDrop": 1800,
+      "rewards": [
+        "flag_drainer_defeated",
+        "seraphic_estoc"
+      ],
+      "attacks": [
+        {
+          "id": "hydraulic_flail_sweep",
+          "nameKo": "수압 철퇴 횡소",
+          "phaseMin": 1,
+          "startupFrames": 28,
+          "activeFrames": 7,
+          "recoveryFrames": 38,
+          "damage": 21,
+          "postureDamage": 28,
+          "rangePx": 155,
+          "isProjectile": false,
+          "parryable": true,
+          "interruptibleByPulse": false,
+          "telegraphCues": [
+            "hydraulic_piston_hiss",
+            "heavy_iron_clank"
+          ]
+        },
+        {
+          "id": "purgatory_radiation_slam",
+          "nameKo": "연옥 침전 강타",
+          "phaseMin": 1,
+          "startupFrames": 38,
+          "activeFrames": 8,
+          "recoveryFrames": 46,
+          "damage": 27,
+          "postureDamage": 38,
+          "rangePx": 145,
+          "isProjectile": false,
+          "parryable": false,
+          "interruptibleByPulse": false,
+          "telegraphCues": [
+            "emerald_containment_flare",
+            "cathedral_horn_chime"
+          ]
+        },
+        {
+          "id": "conduit_boil_surge",
+          "nameKo": "수문 열기 방출",
+          "phaseMin": 2,
+          "startupFrames": 46,
+          "activeFrames": 84,
+          "recoveryFrames": 36,
+          "damage": 17,
+          "postureDamage": 20,
+          "rangePx": 420,
+          "isProjectile": false,
+          "tickIntervalFrames": 18,
+          "parryable": false,
+          "interruptibleByPulse": true,
+          "pulseInterruptStaggerFrames": 150,
+          "exposesMechanicalCoreOnVeilBreak": true,
+          "telegraphCues": [
+            "floor_rune_lane_glow",
+            "turbine_groan"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "orchard_prime",
+      "mythName": "유리 온실의 가시 성녀, 오차드",
+      "techName": "생태 보존·광합성 돔 관리 코어 ORCHARD-PRIME",
+      "arenaRoomId": "G01_ORCHARD_CANOPY",
+      "maxHp": 1500,
+      "maxPosture": 190,
+      "maxVeil": 120,
+      "veilBrokenDurationSec": 3.2,
+      "phase2HpRatio": 0.45,
+      "disruptionResistanceCooldownSec": 4.5,
+      "moveSpeedPx": 160,
+      "aggroRangePx": 560,
+      "attackRangePx": 165,
+      "residueDrop": 2200,
+      "rewards": [
+        "flag_orchard_defeated",
+        "cloister_twinblade"
+      ],
+      "attacks": [
+        {
+          "id": "thorn_lance_lunge",
+          "nameKo": "가시 창 돌진 찌르기",
+          "phaseMin": 1,
+          "startupFrames": 22,
+          "activeFrames": 6,
+          "recoveryFrames": 38,
+          "damage": 23,
+          "postureDamage": 26,
+          "rangePx": 175,
+          "isProjectile": false,
+          "parryable": true,
+          "interruptibleByPulse": true,
+          "telegraphCues": [
+            "prism_glint_flash",
+            "vine_snap_whir"
+          ]
+        },
+        {
+          "id": "glass_petal_sweep",
+          "nameKo": "유리 꽃잎 선회 베기",
+          "phaseMin": 1,
+          "startupFrames": 26,
+          "activeFrames": 7,
+          "recoveryFrames": 34,
+          "damage": 20,
+          "postureDamage": 24,
+          "rangePx": 155,
+          "isProjectile": false,
+          "parryable": true,
+          "interruptibleByPulse": false,
+          "telegraphCues": [
+            "radiant_wing_windup",
+            "glass_chime_snap"
+          ]
+        },
+        {
+          "id": "solar_lens_beam",
+          "nameKo": "집광 성유리 열선",
+          "phaseMin": 2,
+          "startupFrames": 44,
+          "activeFrames": 80,
+          "recoveryFrames": 38,
+          "damage": 18,
+          "postureDamage": 22,
+          "rangePx": 460,
+          "isProjectile": false,
+          "tickIntervalFrames": 16,
+          "parryable": false,
+          "interruptibleByPulse": true,
+          "pulseInterruptStaggerFrames": 150,
+          "exposesMechanicalCoreOnVeilBreak": true,
+          "telegraphCues": [
+            "solar_aperture_focus",
+            "60hz_organ_hum"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "vigil_nexus",
+      "mythName": "고원의 심판관, 넥서스",
+      "techName": "고원 관측·표적 지정 허브 VIGIL-NEXUS",
+      "arenaRoomId": "A04_HIGH_VIADUCT",
+      "maxHp": 1700,
+      "maxPosture": 220,
+      "maxVeil": 130,
+      "veilBrokenDurationSec": 3.4,
+      "phase2HpRatio": 0.4,
+      "disruptionResistanceCooldownSec": 5.0,
+      "moveSpeedPx": 168,
+      "aggroRangePx": 580,
+      "attackRangePx": 170,
+      "residueDrop": 2800,
+      "rewards": [
+        "flag_vigil_defeated",
+        "meridian_greataxe"
+      ],
+      "attacks": [
+        {
+          "id": "viaduct_halberd_sweep",
+          "nameKo": "고가교 도끼창 횡베기",
+          "phaseMin": 1,
+          "startupFrames": 26,
+          "activeFrames": 7,
+          "recoveryFrames": 36,
+          "damage": 26,
+          "postureDamage": 32,
+          "rangePx": 170,
+          "isProjectile": false,
+          "parryable": true,
+          "interruptibleByPulse": false,
+          "telegraphCues": [
+            "radiant_wing_windup",
+            "metallic_servo_snap"
+          ]
+        },
+        {
+          "id": "meridian_sky_thrust",
+          "nameKo": "천공 낙인 찌르기",
+          "phaseMin": 1,
+          "startupFrames": 22,
+          "activeFrames": 6,
+          "recoveryFrames": 40,
+          "damage": 28,
+          "postureDamage": 34,
+          "rangePx": 180,
+          "isProjectile": false,
+          "parryable": true,
+          "interruptibleByPulse": true,
+          "telegraphCues": [
+            "chest_aperture_flare",
+            "steam_vent_hiss"
+          ]
+        },
+        {
+          "id": "starfall_judgment_strike",
+          "nameKo": "하늘의 표적 심판",
+          "phaseMin": 2,
+          "startupFrames": 44,
+          "activeFrames": 88,
+          "recoveryFrames": 36,
+          "damage": 20,
+          "postureDamage": 24,
+          "rangePx": 480,
+          "isProjectile": false,
+          "tickIntervalFrames": 16,
+          "parryable": false,
+          "interruptibleByPulse": true,
+          "pulseInterruptStaggerFrames": 160,
+          "exposesMechanicalCoreOnVeilBreak": true,
+          "telegraphCues": [
+            "floor_rune_lane_glow",
+            "60hz_organ_hum"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "golden_shepherd_crown",
+      "mythName": "황금의 목자, 천상의 왕관",
+      "techName": "성층권 사육장 통제 중추 CANTICLE-CROWN",
+      "arenaRoomId": "C01_CROWN_DOWNLINK",
+      "maxHp": 2200,
+      "maxPosture": 260,
+      "maxVeil": 150,
+      "veilBrokenDurationSec": 3.8,
+      "phase2HpRatio": 0.5,
+      "disruptionResistanceCooldownSec": 5.0,
+      "moveSpeedPx": 175,
+      "aggroRangePx": 620,
+      "attackRangePx": 185,
+      "residueDrop": 5000,
+      "rewards": [
+        "flag_crown_defeated"
+      ],
+      "attacks": [
+        {
+          "id": "grand_seraphic_cleave",
+          "nameKo": "치천사 성검 대참격",
+          "phaseMin": 1,
+          "startupFrames": 30,
+          "activeFrames": 8,
+          "recoveryFrames": 40,
+          "damage": 30,
+          "postureDamage": 38,
+          "rangePx": 185,
+          "isProjectile": false,
+          "parryable": true,
+          "interruptibleByPulse": false,
+          "telegraphCues": [
+            "golden_vertical_seal",
+            "cathedral_horn_chime"
+          ]
+        },
+        {
+          "id": "crown_halo_thrust",
+          "nameKo": "왕관의 광휘 찌르기",
+          "phaseMin": 1,
+          "startupFrames": 22,
+          "activeFrames": 6,
+          "recoveryFrames": 38,
+          "damage": 28,
+          "postureDamage": 32,
+          "rangePx": 195,
+          "isProjectile": false,
+          "parryable": true,
+          "interruptibleByPulse": true,
+          "telegraphCues": [
+            "chest_aperture_flare",
+            "organ_chord_swell"
+          ]
+        },
+        {
+          "id": "celestial_choir_tempest",
+          "nameKo": "천상 합창 폭풍",
+          "phaseMin": 2,
+          "startupFrames": 46,
+          "activeFrames": 96,
+          "recoveryFrames": 38,
+          "damage": 22,
+          "postureDamage": 26,
+          "rangePx": 540,
+          "isProjectile": false,
+          "tickIntervalFrames": 15,
+          "parryable": false,
+          "interruptibleByPulse": true,
+          "pulseInterruptStaggerFrames": 165,
           "exposesMechanicalCoreOnVeilBreak": true,
           "telegraphCues": [
             "floor_rune_lane_glow",

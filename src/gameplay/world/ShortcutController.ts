@@ -1,6 +1,16 @@
 import Phaser from 'phaser';
-import type { StoryFlags, StoryState } from '../../domain/quests/StoryState';
-import { GOTHIC_PALETTE, GOTHIC_SPRITE_ASSETS } from '../vfx/GothicTileIndices';
+import {
+  getRemainingCharterGuardians,
+  isBossDefeated,
+  type StoryFlags,
+  type StoryState,
+} from '../../domain/quests/StoryState';
+import {
+  GOTHIC_PALETTE,
+  GOTHIC_SPRITE_ASSETS,
+  WORLD_PROP_ASSETS,
+} from '../vfx/GothicTileIndices';
+import { applyPhaser4LightingSafe } from '../vfx/ParallaxLighting';
 
 export type DoorGateKind =
   | 'open'
@@ -109,6 +119,41 @@ function hasAbility(
   return hasStoryFlag(storyState, flagKey);
 }
 
+const GUARDIAN_NAME_KO: Readonly<Record<string, string>> = {
+  auriel_warden_04: '아우리엘',
+  drainer_02: '드레이너',
+  orchard_prime: '오차드',
+  vigil_nexus: '넥서스',
+};
+
+function formatFlagBlockedMessage(door: DoorGateSpec, storyState: StoryState): string {
+  if (door.requiredFlag === 'flag_charter_mandates_ready') {
+    const remaining = getRemainingCharterGuardians(storyState);
+    if (remaining.length > 0) {
+      const names = remaining.map((id) => GUARDIAN_NAME_KO[id] ?? id).join(', ');
+      return `백탑의 봉인이 굳게 닫혀 있다. 남은 구역 수호자(${names})를 모두 격파해야 열린다.`;
+    }
+  }
+  if (door.requiredFlag === 'flag_drainer_defeated') {
+    return door.sightlineKo ?? '수몰 지하당의 배수 심판관 드레이너를 격파해야 수문이 열린다.';
+  }
+  if (door.requiredFlag === 'flag_orchard_defeated') {
+    return door.sightlineKo ?? '유리 온실의 가시 성녀 오차드를 격파해야 고가교 문이 열린다.';
+  }
+  return door.sightlineKo ?? '굳게 잠긴 대성문이다. 수호자를 격파해야 열린다.';
+}
+
+function formatOneWayBlockedMessage(door: DoorGateSpec): string {
+  if (door.sightlineKo) return door.sightlineKo;
+  if (door.unlockedByFlag === 'flag_z2_drain_sluice_open') {
+    return '반대편 수몰 지하당(F03)에서 배수 수문을 열어야 통과할 수 있다.';
+  }
+  if (door.unlockedByFlag === 'flag_z4_belltower_ladder_kicked') {
+    return '잿빛 고원 고가교(A04) 위쪽에서 사다리를 걷어차 내려야 오를 수 있다.';
+  }
+  return '반대편에서 작동하지 않는다.';
+}
+
 /**
  * Pure domain-aligned evaluator for door lock states against StoryState.
  */
@@ -119,10 +164,10 @@ export function evaluateDoorLockState(
 ): DoorLockEvaluation {
   const bossFightActive = Boolean(options.bossFightActive);
 
-  // 1. Sealed preview gates (rooms outside the 10-room Vertical Slice)
+  // 1. Sealed preview gates (only when explicitly marked sealed_preview)
   if (door.kind === 'sealed_preview' || door.objectType === 'sealed_gate') {
     const blockedMessageKo =
-      door.sightlineKo ?? `${door.targetDisplayNameKo} 방향은 굳게 봉인되어 있다. [버티컬 슬라이스 이후 개방]`;
+      door.sightlineKo ?? `${door.targetDisplayNameKo} 방향은 굳게 봉인되어 있다.`;
     return {
       passable: false,
       reason: 'sealed_preview',
@@ -138,14 +183,14 @@ export function evaluateDoorLockState(
       passable: false,
       reason: 'boss_sealed',
       promptTextKo: '황금 안개문이 퇴로를 막고 있다',
-      blockedMessageKo: '수호천사의 황금 안개문이 닫혀 물러설 수 없다.',
+      blockedMessageKo: '수호자의 황금 안개문이 닫혀 물러설 수 없다.',
       visualState: 'fog_gate_sealed',
     };
   }
 
-  // 3. Boss Fog Gate (L05 -> B01 or B01 -> L05)
+  // 3. Boss Fog Gate (parameterized by door.bossId via isBossDefeated)
   if (door.objectType === 'boss_fog_gate') {
-    const bossDefeated = storyState.flags.flag_auriel_defeated;
+    const bossDefeated = isBossDefeated(storyState, door.bossId ?? 'auriel_warden_04');
     return {
       passable: true,
       reason: bossDefeated ? 'unlocked' : 'open',
@@ -166,7 +211,7 @@ export function evaluateDoorLockState(
           passable: false,
           reason: 'one_way_locked',
           promptTextKo: `[E] ${door.labelKo} (잠김)`,
-          blockedMessageKo: door.sightlineKo ?? '반대편에서 작동하지 않는다.',
+          blockedMessageKo: formatOneWayBlockedMessage(door),
           visualState: 'portcullis_closed',
         };
       }
@@ -179,7 +224,7 @@ export function evaluateDoorLockState(
       };
     }
 
-    // Unlocking side of a one-way shortcut (e.g., L08 -> L04 / H01)
+    // Unlocking side of a one-way shortcut (e.g., L08 -> L04 / H01, F03 -> S01, A04 -> H01)
     return {
       passable: true,
       reason: 'open',
@@ -190,7 +235,7 @@ export function evaluateDoorLockState(
     };
   }
 
-  // 5. Flag-gated doors (e.g., B01 -> L07 requires `flag_auriel_defeated`)
+  // 5. Flag-gated doors (e.g., B01 -> L07, F03 -> G01, G01 -> A04, A04 -> C01)
   if (door.kind === 'gated_by_flag' || door.requiredFlag) {
     const unlocked = hasStoryFlag(storyState, door.requiredFlag);
     if (!unlocked) {
@@ -198,7 +243,7 @@ export function evaluateDoorLockState(
         passable: false,
         reason: 'flag_locked',
         promptTextKo: `[E] ${door.labelKo} (봉인됨)`,
-        blockedMessageKo: door.sightlineKo ?? '굳게 잠긴 대성문이다. 수호자를 격파해야 열린다.',
+        blockedMessageKo: formatFlagBlockedMessage(door, storyState),
         visualState: 'portcullis_closed',
       };
     }
@@ -252,7 +297,8 @@ interface ManagedDoorVisual {
 
 interface ManagedLeverVisual {
   readonly spec: ShortcutLeverSpec;
-  readonly graphics: Phaser.GameObjects.Graphics;
+  readonly sprite: Phaser.GameObjects.Sprite | null;
+  readonly graphics: Phaser.GameObjects.Graphics | null;
   pulledRatio: number; // 0 = upright/locked, 1 = pulled/unlocked
   flashTimerMs: number;
 }
@@ -289,6 +335,7 @@ export class ShortcutController {
     this.fxGraphics = scene.add.graphics().setDepth(22);
 
     const hasFogTexture = scene.textures.exists(GOTHIC_SPRITE_ASSETS.fogGate.key);
+    const hasLeverTexture = scene.textures.exists(WORLD_PROP_ASSETS.shortcutLever.key);
 
     for (const spec of doors) {
       const graphics = scene.add.graphics().setDepth(4);
@@ -311,9 +358,20 @@ export class ShortcutController {
     }
 
     for (const lever of levers) {
-      const graphics = scene.add.graphics().setDepth(6);
+      let sprite: Phaser.GameObjects.Sprite | null = null;
+      let graphics: Phaser.GameObjects.Graphics | null = null;
+      if (hasLeverTexture) {
+        sprite = scene.add
+          .sprite(lever.centerX, lever.bottomY, WORLD_PROP_ASSETS.shortcutLever.key, 0)
+          .setOrigin(0.5, 1)
+          .setDepth(6);
+        applyPhaser4LightingSafe(scene, sprite, true);
+      } else {
+        graphics = scene.add.graphics().setDepth(6);
+      }
       this.leverVisuals.set(lever.id, {
         spec: lever,
+        sprite,
         graphics,
         pulledRatio: 0,
         flashTimerMs: 0,
@@ -560,7 +618,18 @@ export class ShortcutController {
     isUnlocked: boolean,
     timeSec: number,
   ): void {
+    if (entry.sprite) {
+      entry.sprite.setFrame(isUnlocked ? 1 : 0);
+      if (entry.flashTimerMs > 0) {
+        entry.sprite.setTint(GOTHIC_PALETTE.ivoryHighlight);
+      } else {
+        entry.sprite.clearTint();
+      }
+      return;
+    }
+
     const g = entry.graphics;
+    if (!g) return;
     g.clear();
     const cx = entry.spec.centerX;
     const by = entry.spec.bottomY;
@@ -636,7 +705,8 @@ export class ShortcutController {
     }
     this.doorVisuals.clear();
     for (const entry of this.leverVisuals.values()) {
-      entry.graphics.destroy();
+      entry.sprite?.destroy();
+      entry.graphics?.destroy();
     }
     this.leverVisuals.clear();
     this.fxGraphics.destroy();

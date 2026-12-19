@@ -5,12 +5,14 @@ import {
   tickVeilBreak,
   type VeilState,
 } from '../../domain/combat/VeilBreakSystem';
-import { GOTHIC_PALETTE } from '../vfx/GothicTileIndices';
 import {
-  drawGothicEnemyRig,
-  type GothicVfxManager,
-  type RigAttackPhase,
-} from '../vfx/GothicVfx';
+  getEnemyAnimKey,
+  getEnemyTextureKey,
+  GOTHIC_PALETTE,
+  VFX_SHEET_ASSETS,
+} from '../vfx/GothicTileIndices';
+import { type GothicVfxManager } from '../vfx/GothicVfx';
+import { applyPhaser4LightingSafe } from '../vfx/ParallaxLighting';
 import { type GothicAudioEngine } from '../../infrastructure/audio/GothicAudioEngine';
 import enemiesData from '../../data/enemies/vertical-slice-enemies.json';
 
@@ -69,6 +71,11 @@ export interface EnemyProjectile {
   readonly vy: number;
   remainingTicks: number;
   active: boolean;
+  sprite?: Phaser.GameObjects.Sprite | null;
+}
+
+export interface EnemyStepOptions {
+  readonly playerProtectedInSanctuary?: boolean;
 }
 
 export interface EnemyAIOptions {
@@ -83,17 +90,19 @@ export interface EnemyAIOptions {
 }
 
 const STANDARD_ENEMIES: readonly StandardEnemyData[] = enemiesData.standardEnemies;
-const ENEMY_DISRUPTION_RESIST_FRAMES = 120; // 2.0s @ 60Hz for standard enemies
+const ENEMY_DISRUPTION_RESIST_FRAMES = 120;
 const ENEMY_STAGGER_FRAMES = 120;
 const PARRY_STAGGER_FRAMES = 105;
+const ENEMY_SPRITE_SIZE = 96;
+const ENEMY_ORIGIN_Y = 0.92;
 
 export class EnemyAI {
   public readonly id: string;
   public readonly def: StandardEnemyData;
   public readonly sprite: Phaser.Physics.Arcade.Sprite;
 
-  private readonly rigGraphics: Phaser.GameObjects.Graphics;
-  private readonly projectileGraphics: Phaser.GameObjects.Graphics;
+  private readonly scene: Phaser.Scene;
+  private readonly barGraphics: Phaser.GameObjects.Graphics;
   private readonly vfx?: GothicVfxManager;
   private readonly audio?: GothicAudioEngine;
   private readonly onDeathCallback?: (enemy: EnemyAI, residueDrop: number) => void;
@@ -102,6 +111,7 @@ export class EnemyAI {
   private readonly spawnY: number;
   private readonly patrolRadiusPx: number;
   private readonly isFloating: boolean;
+  private readonly prefersRangedSpacing: boolean;
 
   private state: EnemyState = 'patrol';
   private facing: 1 | -1 = -1;
@@ -118,15 +128,18 @@ export class EnemyAI {
   private projectileFiredForSwing = false;
   private attackCooldownTicks = 0;
   private staggerTicks = 0;
+  private riposteConsumed = false;
   private hurtFlashTicks = 0;
+  private currentAnimKey = '';
 
   private projectiles: EnemyProjectile[] = [];
   private nextProjectileId = 1;
-  private readonly hurtboxScratch = new Phaser.Geom.Rectangle(0, 0, 38, 60);
+  private readonly hurtboxScratch = new Phaser.Geom.Rectangle(0, 0, 38, 62);
   private readonly attackHitboxScratch = new Phaser.Geom.Rectangle(0, 0, 0, 0);
   private destroyed = false;
 
   constructor(scene: Phaser.Scene, options: EnemyAIOptions) {
+    this.scene = scene;
     const def = STANDARD_ENEMIES.find((e) => e.id === options.enemyId) ?? STANDARD_ENEMIES[0]!;
     this.def = def;
     this.id = def.id;
@@ -134,6 +147,7 @@ export class EnemyAI {
     this.spawnY = options.y;
     this.patrolRadiusPx = options.patrolRadiusPx ?? 130;
     this.isFloating = def.id === 'causeway_watcher';
+    this.prefersRangedSpacing = this.isFloating || def.role === 'ranged_artillery';
     this.vfx = options.vfx;
     this.audio = options.audio;
     this.onDeathCallback = options.onDeath;
@@ -148,27 +162,27 @@ export class EnemyAI {
 
     const bodyW = this.isFloating ? 36 : 38;
     const bodyH = this.isFloating ? 44 : 62;
-    const texKey = this.isFloating ? '__watcher_hitbox__' : '__sentinel_hitbox__';
-    if (!scene.textures.exists(texKey)) {
-      const g = scene.make.graphics({ x: 0, y: 0 }, false);
-      g.fillStyle(0xffffff, 1).fillRect(0, 0, bodyW, bodyH);
-      g.generateTexture(texKey, bodyW, bodyH);
-      g.destroy();
-    }
+    const texKey = getEnemyTextureKey(def.id);
+    const spriteTex = scene.textures.exists(texKey) ? texKey : '__missing__';
 
-    this.sprite = scene.physics.add.sprite(options.x, options.y, texKey);
-    this.sprite.setVisible(false);
+    this.sprite = scene.physics.add.sprite(options.x, options.y, spriteTex);
+    this.sprite.setOrigin(0.5, ENEMY_ORIGIN_Y);
+    this.sprite.setDepth(options.depth ?? 22);
     this.sprite.setCollideWorldBounds(true);
     this.sprite.setDragX(900);
+
     const body = this.getBody();
     body.setSize(bodyW, bodyH);
+    body.setOffset(
+      (ENEMY_SPRITE_SIZE - bodyW) * 0.5,
+      ENEMY_SPRITE_SIZE * ENEMY_ORIGIN_Y - bodyH,
+    );
     if (this.isFloating) {
       body.setAllowGravity(false);
     }
 
-    const depth = options.depth ?? 22;
-    this.rigGraphics = scene.add.graphics().setDepth(depth);
-    this.projectileGraphics = scene.add.graphics().setDepth(depth + 3);
+    applyPhaser4LightingSafe(scene, this.sprite, true);
+    this.barGraphics = scene.add.graphics().setDepth((options.depth ?? 22) + 4);
   }
 
   public getBody(): Phaser.Physics.Arcade.Body {
@@ -185,6 +199,18 @@ export class EnemyAI {
 
   public isStaggered(): boolean {
     return this.state === 'staggered';
+  }
+
+  /** True only once per stagger window so a single posture break yields at most one Riposte. */
+  public isRiposteVulnerable(): boolean {
+    return this.isAlive() && this.state === 'staggered' && !this.riposteConsumed;
+  }
+
+  public consumeRiposteVulnerability(): void {
+    if (!this.isAlive()) return;
+    this.riposteConsumed = true;
+    this.posture = this.def.maxPosture;
+    this.staggerTicks = Math.min(this.staggerTicks, 24);
   }
 
   public isInterruptibleCasting(): boolean {
@@ -224,9 +250,10 @@ export class EnemyAI {
     if (!this.isAlive() || this.state !== 'attack' || !this.activeAttack || this.activeAttack.isProjectile) {
       return null;
     }
+    const body = this.getBody();
     const reach = this.activeAttack.rangePx;
     const cx = this.sprite.x + this.facing * Math.round(reach * 0.52);
-    this.attackHitboxScratch.setTo(cx - reach / 2, this.sprite.y - 26, reach, 54);
+    this.attackHitboxScratch.setTo(cx - reach / 2, body.center.y - 26, reach, 54);
     return {
       swingId: this.attackSwingSeq,
       attack: this.activeAttack,
@@ -235,13 +262,18 @@ export class EnemyAI {
     };
   }
 
-  public stepTick(playerX: number, playerY: number, timeSec: number): void {
+  public stepTick(
+    playerX: number,
+    playerY: number,
+    timeSec: number,
+    options: EnemyStepOptions = {},
+  ): void {
     if (this.destroyed) return;
 
     this.stepProjectiles();
 
     if (this.state === 'dead') {
-      this.rigGraphics.clear();
+      this.barGraphics.clear();
       return;
     }
 
@@ -249,12 +281,12 @@ export class EnemyAI {
     if (this.hurtFlashTicks > 0) this.hurtFlashTicks -= 1;
     if (this.attackCooldownTicks > 0) this.attackCooldownTicks -= 1;
 
+    const body = this.getBody();
     const dx = playerX - this.sprite.x;
-    const dy = playerY - this.sprite.y;
+    const dy = playerY - body.center.y;
     const dist = Math.hypot(dx, dy);
 
     if (this.isFloating) {
-      // Gentle hover stabilization around spawnY
       const targetY = this.spawnY + Math.sin(timeSec * 3.1) * 8;
       this.sprite.setVelocityY((targetY - this.sprite.y) * 3.5);
     }
@@ -265,6 +297,7 @@ export class EnemyAI {
         this.staggerTicks -= 1;
         if (this.staggerTicks <= 0) {
           this.posture = this.def.maxPosture;
+          this.riposteConsumed = false;
           this.state = 'aggro_chase';
         }
         break;
@@ -272,7 +305,7 @@ export class EnemyAI {
 
       case 'idle':
       case 'patrol': {
-        if (dist <= this.def.aggroRangePx) {
+        if (!options.playerProtectedInSanctuary && dist <= this.def.aggroRangePx) {
           this.state = 'aggro_chase';
           break;
         }
@@ -285,7 +318,7 @@ export class EnemyAI {
       }
 
       case 'aggro_chase': {
-        if (dist > this.def.aggroRangePx * 1.45) {
+        if (options.playerProtectedInSanctuary || dist > this.def.aggroRangePx * 1.45) {
           this.state = 'patrol';
           break;
         }
@@ -296,8 +329,9 @@ export class EnemyAI {
           break;
         }
 
-        // Ranged watcher keeps comfortable firing distance; melee sentinel closes in
-        const desiredGap = this.isFloating ? this.def.attackRangePx * 0.65 : this.def.attackRangePx * 0.72;
+        const desiredGap = this.prefersRangedSpacing
+          ? this.def.attackRangePx * 0.65
+          : this.def.attackRangePx * 0.72;
         if (Math.abs(dx) > desiredGap) {
           this.sprite.setVelocityX(this.facing * this.def.moveSpeedPx);
         } else {
@@ -321,7 +355,7 @@ export class EnemyAI {
           this.state = 'attack';
           if (this.activeAttack.isProjectile && !this.projectileFiredForSwing) {
             this.projectileFiredForSwing = true;
-            this.fireProjectile(this.activeAttack, playerX, playerY);
+            this.fireProjectile(this.activeAttack, playerX, playerY - 22);
           }
         } else if (phase === 'recovery') {
           this.state = 'recover';
@@ -331,14 +365,14 @@ export class EnemyAI {
         if (this.attackFrame >= getTotalAttackFrames(this.activeAttack)) {
           this.activeAttack = null;
           this.attackFrame = 0;
-          this.attackCooldownTicks = this.isFloating ? 52 : 36;
+          this.attackCooldownTicks = this.prefersRangedSpacing ? 52 : 36;
           this.state = 'aggro_chase';
         }
         break;
       }
     }
 
-    this.drawVisuals(timeSec);
+    this.updateSpritePresentation(timeSec);
   }
 
   private startAttack(): void {
@@ -354,41 +388,56 @@ export class EnemyAI {
   }
 
   private fireProjectile(attack: StandardEnemyAttackData, targetX: number, targetY: number): void {
+    const body = this.getBody();
+    const originX = this.sprite.x + this.facing * 16;
+    const originY = body.center.y - 6;
     const speed = (attack.projectileSpeedPx ?? 460) / 60;
-    const angle = Math.atan2(targetY - (this.sprite.y - 12), targetX - this.sprite.x);
+    const angle = Math.atan2(targetY - originY, targetX - originX);
+
+    const boltTex = VFX_SHEET_ASSETS.projectileBolt.key;
+    const boltAnim = VFX_SHEET_ASSETS.projectileBolt.animKey;
+    let boltSprite: Phaser.GameObjects.Sprite | null = null;
+    if (this.scene.textures.exists(boltTex)) {
+      boltSprite = this.scene.add
+        .sprite(originX, originY, boltTex)
+        .setDepth(26)
+        .setTint(0xf87171)
+        .setRotation(angle);
+      if (this.scene.anims.exists(boltAnim)) {
+        boltSprite.play(boltAnim);
+      }
+    }
+
     this.projectiles.push({
       id: this.nextProjectileId++,
       attack,
-      x: this.sprite.x + this.facing * 16,
-      y: this.sprite.y - 12,
+      x: originX,
+      y: originY,
       vx: Math.cos(angle) * speed,
       vy: Math.sin(angle) * speed,
       remainingTicks: 110,
       active: true,
+      sprite: boltSprite,
     });
   }
 
   private stepProjectiles(): void {
-    const pg = this.projectileGraphics;
-    pg.clear();
     for (let i = this.projectiles.length - 1; i >= 0; i -= 1) {
       const p = this.projectiles[i]!;
       if (!p.active) {
+        p.sprite?.destroy();
         this.projectiles.splice(i, 1);
         continue;
       }
       p.x += p.vx;
       p.y += p.vy;
       p.remainingTicks -= 1;
+      p.sprite?.setPosition(p.x, p.y);
       if (p.remainingTicks <= 0) {
         p.active = false;
+        p.sprite?.destroy();
         this.projectiles.splice(i, 1);
-        continue;
       }
-      pg.fillStyle(GOTHIC_PALETTE.crimsonHazard, 0.9);
-      pg.fillCircle(p.x, p.y, 6);
-      pg.fillStyle(GOTHIC_PALETTE.radiantGold, 1);
-      pg.fillCircle(p.x, p.y, 3);
     }
   }
 
@@ -407,8 +456,9 @@ export class EnemyAI {
     this.veil = params.nextVeil;
     this.hurtFlashTicks = 8;
 
+    const centerY = this.getBody().center.y;
     if (params.veilJustBroke) {
-      this.vfx?.triggerVeilBreakBurst(this.sprite.x, this.sprite.y - 16, { isBoss: false });
+      this.vfx?.triggerVeilBreakBurst(this.sprite.x, centerY, { isBoss: false });
       this.audio?.playVeilBreak();
       this.enterStagger(ENEMY_STAGGER_FRAMES);
     } else if (params.postureBroken || params.interruptedCast) {
@@ -429,7 +479,7 @@ export class EnemyAI {
     if (nextVeil) {
       this.veil = nextVeil;
       if (!prevBroken && nextVeil.isBroken) {
-        this.vfx?.triggerVeilBreakBurst(this.sprite.x, this.sprite.y - 16, { isBoss: false });
+        this.vfx?.triggerVeilBreakBurst(this.sprite.x, this.getBody().center.y, { isBoss: false });
         this.audio?.playVeilBreak();
       }
     }
@@ -442,61 +492,90 @@ export class EnemyAI {
     this.attackFrame = 0;
     this.state = 'staggered';
     this.staggerTicks = Math.max(this.staggerTicks, frames);
+    this.riposteConsumed = false;
     this.sprite.setVelocityX(0);
   }
 
   private die(): void {
     this.state = 'dead';
     this.activeAttack = null;
+    this.barGraphics.clear();
+    const body = this.getBody();
+    body.enable = false;
     this.sprite.setVelocity(0, 0);
-    this.sprite.disableBody(true, true);
-    this.rigGraphics.clear();
+
+    const deathKey = getEnemyAnimKey(this.id, 'death');
+    if (this.scene.anims.exists(deathKey)) {
+      this.sprite.play(deathKey, true);
+      this.currentAnimKey = deathKey;
+    }
+    this.scene.tweens.add({
+      targets: this.sprite,
+      alpha: 0,
+      duration: 420,
+      delay: 140,
+      onComplete: () => {
+        if (!this.destroyed && this.sprite.scene) {
+          this.sprite.setVisible(false);
+        }
+      },
+    });
     this.onDeathCallback?.(this, this.def.residueDrop);
   }
 
-  private drawVisuals(timeSec: number): void {
-    const g = this.rigGraphics;
-    g.clear();
-    const body = this.getBody();
+  private resolveDesiredAnim(): string {
+    if (this.state === 'dead') return 'death';
+    if (this.hurtFlashTicks > 0) return 'hurt';
+    if (this.state === 'staggered') {
+      return this.veil.isBroken ? 'veil_broken_idle' : 'stagger';
+    }
+    if (this.state === 'telegraph') {
+      return this.veil.isBroken ? 'veil_broken_idle' : 'telegraph';
+    }
+    if (this.state === 'attack') {
+      return this.veil.isBroken ? 'veil_broken_attack' : 'attack';
+    }
+    if (this.veil.isBroken) return 'veil_broken_idle';
+    if (this.state === 'patrol' || Math.abs(this.getBody().velocity.x) > 12) {
+      return 'patrol';
+    }
+    return 'idle';
+  }
 
-    let rigPhase: RigAttackPhase = 'none';
-    let rigProgress = 0;
-    if (this.activeAttack) {
-      if (this.state === 'telegraph') {
-        rigPhase = 'startup';
-        rigProgress = this.activeAttack.startupFrames > 0 ? this.attackFrame / this.activeAttack.startupFrames : 1;
-      } else if (this.state === 'attack') {
-        rigPhase = 'active';
-        rigProgress =
-          this.activeAttack.activeFrames > 0
-            ? (this.attackFrame - this.activeAttack.startupFrames) / this.activeAttack.activeFrames
-            : 1;
-      } else if (this.state === 'recover') {
-        rigPhase = 'recovery';
-        rigProgress =
-          this.activeAttack.recoveryFrames > 0
-            ? (this.attackFrame - this.activeAttack.startupFrames - this.activeAttack.activeFrames) /
-              this.activeAttack.recoveryFrames
-            : 1;
+  private updateSpritePresentation(timeSec: number): void {
+    this.sprite.setFlipX(this.facing === -1);
+
+    if (this.hurtFlashTicks > 0) {
+      this.sprite.setTint(0xff9aa6);
+    } else if (this.state === 'staggered') {
+      const pulse = 0.5 + 0.5 * Math.sin(timeSec * 14);
+      this.sprite.setTint(pulse > 0.5 ? 0xfde68a : 0x93c5fd);
+    } else if (this.state === 'telegraph') {
+      this.sprite.setTint(0xfcd34d);
+    } else if (this.veil.isBroken) {
+      this.sprite.setTint(0xbbe8ff);
+    } else {
+      this.sprite.clearTint();
+    }
+
+    const animName = this.resolveDesiredAnim();
+    const animKey = getEnemyAnimKey(this.id, animName);
+    if (this.currentAnimKey !== animKey) {
+      if (this.scene.anims.exists(animKey)) {
+        this.sprite.play(animKey, true);
+        this.currentAnimKey = animKey;
+      } else {
+        const fallback = getEnemyAnimKey(this.id, 'idle');
+        if (this.scene.anims.exists(fallback)) {
+          this.sprite.play(fallback, true);
+          this.currentAnimKey = fallback;
+        }
       }
     }
 
-    drawGothicEnemyRig(g, {
-      x: this.sprite.x,
-      y: body.bottom,
-      enemyId: this.id,
-      facing: this.facing,
-      timeSec,
-      veilRatio: this.veil.currentIntegrity / this.veil.maxIntegrity,
-      veilBroken: this.veil.isBroken,
-      attackPhase: rigPhase,
-      attackProgress: rigProgress,
-      isStaggered: this.state === 'staggered',
-      isHurt: this.hurtFlashTicks > 0,
-      anchor: 'bottom',
-    });
-
-    // Subtle overhead HP + Golden/Cyan Veil bar when engaged or damaged
+    const g = this.barGraphics;
+    g.clear();
+    const body = this.getBody();
     if (this.hp < this.def.maxHp || this.veil.currentIntegrity < this.veil.maxIntegrity || this.veil.isBroken) {
       const barW = 44;
       const bx = this.sprite.x - barW / 2;
@@ -517,9 +596,11 @@ export class EnemyAI {
   public destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
+    for (const p of this.projectiles) {
+      p.sprite?.destroy();
+    }
     this.projectiles = [];
-    this.rigGraphics.destroy();
-    this.projectileGraphics.destroy();
+    this.barGraphics.destroy();
     this.sprite.destroy();
   }
 }

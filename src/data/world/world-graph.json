@@ -41,9 +41,11 @@
       "id": "H01_BELLWETHER_HUB",
       "displayNameKo": "종루 마을",
       "zone": "BELLWETHER",
+      "tilesetZone": "BELLWETHER",
       "elevation": 0,
       "role": "hub",
       "verticalSliceActive": true,
+      "campaignActive": true,
       "mapFile": "H01.json",
       "hasGroundingStation": true,
       "hasRelayAnchor": false,
@@ -52,6 +54,7 @@
         "marcus_ash_friar",
         "lina_glasswright"
       ],
+      "pickupSpawns": [],
       "sightlines": [
         "상단 하늘: 백탑의 성채(WHITE_SPIRE)와 구름 속 황금 치천사 실루엣",
         "바닥 배수 철창 아래: 수몰 지하당(SUNKEN_CISTERN) 청록색 수중 수차 불빛",
@@ -69,7 +72,7 @@
           "targetRoomId": "F01_DRAIN_SHAFT",
           "targetDoorId": "top_hub",
           "kind": "risky_early_access",
-          "note": "DS1 묘지/작은 론도식 초반 고위험 하강 루트 (Vertical Slice에서는 봉인 예고 문구)"
+          "note": "DS1 묘지/작은 론도식 초반 고위험 하강 루트 (수몰 지하당 직통 하강)"
         },
         {
           "doorId": "west_lift_locked",
@@ -91,13 +94,19 @@
       "id": "L01_LOW_RING_GATE",
       "displayNameKo": "성벽 관문",
       "zone": "OUTER_CAUSEWAY",
+      "tilesetZone": "OUTER_CAUSEWAY",
       "elevation": 0,
       "role": "traversal",
       "verticalSliceActive": true,
+      "campaignActive": true,
       "mapFile": "L01.json",
       "hasGroundingStation": false,
       "hasRelayAnchor": false,
       "enemySpawns": [],
+      "npcSpawns": [
+        "aurelius_inquisitor"
+      ],
+      "pickupSpawns": [],
       "exits": [
         {
           "doorId": "west_hub",
@@ -117,9 +126,11 @@
       "id": "L02_RING_ROAD",
       "displayNameKo": "외곽 성벽로",
       "zone": "OUTER_CAUSEWAY",
+      "tilesetZone": "OUTER_CAUSEWAY",
       "elevation": 1,
       "role": "observation",
       "verticalSliceActive": true,
+      "campaignActive": true,
       "mapFile": "L02.json",
       "hasGroundingStation": false,
       "hasRelayAnchor": false,
@@ -131,6 +142,7 @@
           "patrolRadiusPx": 140
         }
       ],
+      "pickupSpawns": [],
       "exits": [
         {
           "doorId": "west_gate",
@@ -156,9 +168,11 @@
       "id": "S01_SERVICE_TUNNEL",
       "displayNameKo": "성벽 하부 배수로",
       "zone": "OUTER_CAUSEWAY",
+      "tilesetZone": "OUTER_CAUSEWAY",
       "elevation": -1,
       "role": "optional_dungeon",
       "verticalSliceActive": true,
+      "campaignActive": true,
       "mapFile": "S01.json",
       "hasGroundingStation": false,
       "hasRelayAnchor": false,
@@ -173,6 +187,14 @@
       ],
       "npcSpawns": [
         "cassian_unbound"
+      ],
+      "pickupSpawns": [
+        {
+          "kind": "relic",
+          "itemId": "hv_capacitor",
+          "x": 1120,
+          "y": 560
+        }
       ],
       "exits": [
         {
@@ -194,9 +216,11 @@
       "id": "L03_SCANNER_VERGE",
       "displayNameKo": "돌눈 회랑",
       "zone": "OUTER_CAUSEWAY",
+      "tilesetZone": "OUTER_CAUSEWAY",
       "elevation": 1,
       "role": "combat",
       "verticalSliceActive": true,
+      "campaignActive": true,
       "mapFile": "L03.json",
       "hasGroundingStation": false,
       "hasRelayAnchor": false,
@@ -213,6 +237,14 @@
           "x": 1120,
           "y": 560,
           "patrolRadiusPx": 150
+        }
+      ],
+      "pickupSpawns": [
+        {
+          "kind": "relic",
+          "itemId": "gold_bus_bar",
+          "x": 1260,
+          "y": 560
         }
       ],
       "exits": [
@@ -240,13 +272,37 @@
       "id": "S03_PLATFORM_NINE",
       "displayNameKo": "수몰된 순례길",
       "zone": "OUTER_CAUSEWAY",
+      "tilesetZone": "OUTER_CAUSEWAY",
       "elevation": 0,
       "role": "optional_dungeon",
       "verticalSliceActive": false,
+      "campaignActive": true,
+      "mapFile": "S03.json",
       "hasGroundingStation": false,
       "hasRelayAnchor": false,
-      "reward": "사이드 퀘스트 '수몰된 순례길의 메아리' + 성술(별빛의 창)",
-      "enemySpawns": [],
+      "reward": "사이드 퀘스트 '수몰된 순례길의 메아리' + 성술(굴절된 성광 창)",
+      "enemySpawns": [
+        {
+          "enemyId": "causeway_watcher",
+          "x": 680,
+          "y": 480,
+          "patrolRadiusPx": 130
+        },
+        {
+          "enemyId": "cloister_stalker",
+          "x": 1060,
+          "y": 560,
+          "patrolRadiusPx": 140
+        }
+      ],
+      "pickupSpawns": [
+        {
+          "kind": "rite",
+          "itemId": "rite_prism_volley",
+          "x": 1280,
+          "y": 540
+        }
+      ],
       "exits": [
         {
           "doorId": "north_verge",
@@ -260,9 +316,11 @@
       "id": "L04_GROUNDING_STATION",
       "displayNameKo": "접지 제단",
       "zone": "OUTER_CAUSEWAY",
+      "tilesetZone": "OUTER_CAUSEWAY",
       "elevation": 2,
       "role": "checkpoint",
       "verticalSliceActive": true,
+      "campaignActive": true,
       "mapFile": "L04.json",
       "hasGroundingStation": true,
       "hasRelayAnchor": false,
@@ -270,6 +328,7 @@
       "npcSpawns": [
         "marcus_ash_friar"
       ],
+      "pickupSpawns": [],
       "exits": [
         {
           "doorId": "west_verge",
@@ -302,13 +361,43 @@
       "id": "S02_FLOODED_SUBSTATION",
       "displayNameKo": "침수된 지하 경당",
       "zone": "OUTER_CAUSEWAY",
+      "tilesetZone": "OUTER_CAUSEWAY",
       "elevation": 1,
       "role": "optional_dungeon",
       "verticalSliceActive": false,
+      "campaignActive": true,
+      "mapFile": "S02.json",
       "hasGroundingStation": false,
       "hasRelayAnchor": false,
-      "reward": "성좌의 부품(도기 절연석) + 황동 도체 유물",
-      "enemySpawns": [],
+      "reward": "성좌의 부품(도기 절연석) + 무기(수몰당의 납사슬 철퇴)",
+      "enemySpawns": [
+        {
+          "enemyId": "cistern_drudge",
+          "x": 640,
+          "y": 560,
+          "patrolRadiusPx": 130
+        },
+        {
+          "enemyId": "cathedral_sentinel",
+          "x": 1020,
+          "y": 560,
+          "patrolRadiusPx": 140
+        }
+      ],
+      "pickupSpawns": [
+        {
+          "kind": "relic",
+          "itemId": "ceramic_resistor",
+          "x": 1200,
+          "y": 560
+        },
+        {
+          "kind": "weapon",
+          "itemId": "cistern_flail",
+          "x": 1280,
+          "y": 560
+        }
+      ],
       "exits": [
         {
           "doorId": "return_station",
@@ -322,9 +411,11 @@
       "id": "L05_RELAY_YARD",
       "displayNameKo": "성문 앞 안뜰",
       "zone": "OUTER_CAUSEWAY",
+      "tilesetZone": "OUTER_CAUSEWAY",
       "elevation": 2,
       "role": "pressure",
       "verticalSliceActive": true,
+      "campaignActive": true,
       "mapFile": "L05.json",
       "hasGroundingStation": false,
       "hasRelayAnchor": true,
@@ -342,6 +433,14 @@
           "x": 980,
           "y": 440,
           "patrolRadiusPx": 100
+        }
+      ],
+      "pickupSpawns": [
+        {
+          "kind": "relic",
+          "itemId": "signal_amp_coil",
+          "x": 860,
+          "y": 560
         }
       ],
       "exits": [
@@ -363,9 +462,11 @@
       "id": "B01_WARDEN_ARENA",
       "displayNameKo": "대성문 안뜰 — 아우리엘의 회랑",
       "zone": "OUTER_CAUSEWAY",
+      "tilesetZone": "OUTER_CAUSEWAY",
       "elevation": 2,
       "role": "boss_arena",
       "verticalSliceActive": true,
+      "campaignActive": true,
       "mapFile": "B01.json",
       "hasGroundingStation": false,
       "hasRelayAnchor": false,
@@ -376,6 +477,14 @@
           "x": 920,
           "y": 540,
           "isBoss": true
+        }
+      ],
+      "pickupSpawns": [
+        {
+          "kind": "rite",
+          "itemId": "rite_sunburst_cleave",
+          "x": 1180,
+          "y": 540
         }
       ],
       "exits": [
@@ -398,16 +507,20 @@
       "id": "L07_RELAY_CONTROL",
       "displayNameKo": "성문 내실 제단",
       "zone": "OUTER_CAUSEWAY",
+      "tilesetZone": "OUTER_CAUSEWAY",
       "elevation": 2,
       "role": "narrative_choice",
       "verticalSliceActive": true,
+      "campaignActive": true,
       "mapFile": "L07.json",
       "hasGroundingStation": false,
       "hasRelayAnchor": false,
       "enemySpawns": [],
       "npcSpawns": [
-        "cassian_unbound"
+        "cassian_unbound",
+        "aurelius_inquisitor"
       ],
+      "pickupSpawns": [],
       "exits": [
         {
           "doorId": "west_arena",
@@ -434,14 +547,17 @@
       "id": "L08_SHORTCUT_LIFT",
       "displayNameKo": "화물 승강 수직갱",
       "zone": "OUTER_CAUSEWAY",
+      "tilesetZone": "OUTER_CAUSEWAY",
       "elevation": 1,
       "role": "shortcut",
       "verticalSliceActive": true,
+      "campaignActive": true,
       "mapFile": "L08.json",
       "firelinkMoment": "1차 제사장 엘리베이터 (2정거장 수직 화물 리프트): L07 성문 내실에서 하강 시 중간 정거장(L04 접지 제단)을 거쳐 최하단 종루 마을 허브(H01) 잠긴 리프트까지 직통 연결",
       "hasGroundingStation": false,
       "hasRelayAnchor": false,
       "enemySpawns": [],
+      "pickupSpawns": [],
       "exits": [
         {
           "doorId": "top_control",
@@ -469,12 +585,39 @@
       "id": "F01_DRAIN_SHAFT",
       "displayNameKo": "지하 배수 수직갱",
       "zone": "SUNKEN_CISTERN",
+      "tilesetZone": "SUNKEN_CISTERN",
       "elevation": -2,
       "role": "traversal",
       "verticalSliceActive": false,
+      "campaignActive": true,
+      "mapFile": "F01.json",
       "hasGroundingStation": false,
       "hasRelayAnchor": false,
-      "enemySpawns": [],
+      "enemySpawns": [
+        {
+          "enemyId": "cistern_drudge",
+          "x": 620,
+          "y": 540,
+          "patrolRadiusPx": 130
+        },
+        {
+          "enemyId": "cistern_drudge",
+          "x": 1080,
+          "y": 540,
+          "patrolRadiusPx": 140
+        }
+      ],
+      "npcSpawns": [
+        "bert_leaden_order"
+      ],
+      "pickupSpawns": [
+        {
+          "kind": "rite",
+          "itemId": "rite_cistern_ward",
+          "x": 860,
+          "y": 460
+        }
+      ],
       "exits": [
         {
           "doorId": "top_hub",
@@ -492,16 +635,44 @@
     },
     {
       "id": "F03_PUMP_CONDUIT",
-      "displayNameKo": "수몰 지하당 수문",
+      "displayNameKo": "수몰 지하당 수문 — 드레이너의 배수로",
       "zone": "SUNKEN_CISTERN",
+      "tilesetZone": "SUNKEN_CISTERN",
       "elevation": -2,
-      "role": "puzzle",
+      "role": "boss_arena",
       "verticalSliceActive": false,
+      "campaignActive": true,
+      "mapFile": "F03.json",
+      "bossId": "drainer_02",
       "firelinkMoment": "2차 지하 대순환: 배수 수문 개방 시 Z1 초반 S01 성벽 하부 배수로 뒤편 격벽과 직통 연결",
       "environmentalTwist": "납갑 순례단이 '연옥의 경계석'으로 지키는 고준위 방사능 경고석 ('이곳은 영예의 장소가 아니다')",
       "hasGroundingStation": true,
       "hasRelayAnchor": true,
-      "enemySpawns": [],
+      "enemySpawns": [
+        {
+          "enemyId": "drainer_02",
+          "x": 960,
+          "y": 540,
+          "isBoss": true
+        }
+      ],
+      "npcSpawns": [
+        "bert_leaden_order"
+      ],
+      "pickupSpawns": [
+        {
+          "kind": "relic",
+          "itemId": "schottky_diode",
+          "x": 1240,
+          "y": 540
+        },
+        {
+          "kind": "weapon",
+          "itemId": "seraphic_estoc",
+          "x": 1320,
+          "y": 540
+        }
+      ],
       "exits": [
         {
           "doorId": "west_shaft",
@@ -520,20 +691,49 @@
           "doorId": "east_orchard_roots",
           "targetRoomId": "G01_ORCHARD_CANOPY",
           "targetDoorId": "root_pipe",
-          "kind": "open"
+          "kind": "gated_by_flag",
+          "requiredFlag": "flag_drainer_defeated"
         }
       ]
     },
     {
       "id": "G01_ORCHARD_CANOPY",
-      "displayNameKo": "유리 수도원 회랑",
+      "displayNameKo": "유리 수도원 회랑 — 가시 성녀의 온실",
       "zone": "GLASS_CLOISTER",
+      "tilesetZone": "GLASS_CLOISTER",
       "elevation": 1,
-      "role": "observation",
+      "role": "boss_arena",
       "verticalSliceActive": false,
+      "campaignActive": true,
+      "mapFile": "G01.json",
+      "bossId": "orchard_prime",
       "hasGroundingStation": true,
       "hasRelayAnchor": false,
-      "enemySpawns": [],
+      "enemySpawns": [
+        {
+          "enemyId": "cloister_stalker",
+          "x": 420,
+          "y": 540,
+          "patrolRadiusPx": 110
+        },
+        {
+          "enemyId": "orchard_prime",
+          "x": 1020,
+          "y": 540,
+          "isBoss": true
+        }
+      ],
+      "npcSpawns": [
+        "elena_cloister"
+      ],
+      "pickupSpawns": [
+        {
+          "kind": "weapon",
+          "itemId": "cloister_twinblade",
+          "x": 1300,
+          "y": 540
+        }
+      ],
       "exits": [
         {
           "doorId": "west_control",
@@ -546,33 +746,76 @@
           "doorId": "root_pipe",
           "targetRoomId": "F03_PUMP_CONDUIT",
           "targetDoorId": "east_orchard_roots",
-          "kind": "open"
+          "kind": "gated_by_flag",
+          "requiredFlag": "flag_drainer_defeated"
         },
         {
           "doorId": "up_meridian",
           "targetRoomId": "A04_HIGH_VIADUCT",
           "targetDoorId": "south_orchard",
-          "kind": "open"
+          "kind": "gated_by_flag",
+          "requiredFlag": "flag_orchard_defeated"
         }
       ]
     },
     {
       "id": "A04_HIGH_VIADUCT",
-      "displayNameKo": "잿빛 고원 고가교",
+      "displayNameKo": "잿빛 고원 고가교 — 넥서스의 대교",
       "zone": "ASH_MERIDIAN",
+      "tilesetZone": "ASH_MERIDIAN",
       "elevation": 3,
-      "role": "shortcut",
+      "role": "boss_arena",
       "verticalSliceActive": false,
+      "campaignActive": true,
+      "mapFile": "A04.json",
+      "bossId": "vigil_nexus",
       "firelinkMoment": "3차 수직 대관통: 잿빛 고원 석조 고가교에서 종루 마을 종탑 위로 사다리를 발로 차 내려 허브 최상단과 직통 연결",
       "hasGroundingStation": true,
       "hasRelayAnchor": true,
-      "enemySpawns": [],
+      "enemySpawns": [
+        {
+          "enemyId": "meridian_arbalist",
+          "x": 440,
+          "y": 460,
+          "patrolRadiusPx": 120
+        },
+        {
+          "enemyId": "vigil_nexus",
+          "x": 1060,
+          "y": 540,
+          "isBoss": true
+        }
+      ],
+      "npcSpawns": [
+        "valerius_curia"
+      ],
+      "pickupSpawns": [
+        {
+          "kind": "relic",
+          "itemId": "damaged_soc_wafer",
+          "x": 1280,
+          "y": 540
+        },
+        {
+          "kind": "weapon",
+          "itemId": "meridian_greataxe",
+          "x": 1340,
+          "y": 540
+        },
+        {
+          "kind": "rite",
+          "itemId": "rite_abyssal_choir",
+          "x": 760,
+          "y": 380
+        }
+      ],
       "exits": [
         {
           "doorId": "south_orchard",
           "targetRoomId": "G01_ORCHARD_CANOPY",
           "targetDoorId": "up_meridian",
-          "kind": "open"
+          "kind": "gated_by_flag",
+          "requiredFlag": "flag_orchard_defeated"
         },
         {
           "doorId": "drop_to_belltower",
@@ -592,15 +835,32 @@
     },
     {
       "id": "C01_CROWN_DOWNLINK",
-      "displayNameKo": "백탑의 성채 정상",
+      "displayNameKo": "백탑의 성채 정상 — 황금 목자의 옥좌",
       "zone": "WHITE_SPIRE",
+      "tilesetZone": "WHITE_SPIRE",
       "elevation": 4,
       "role": "boss_arena",
       "verticalSliceActive": false,
+      "campaignActive": true,
+      "mapFile": "C01.json",
       "hasGroundingStation": true,
       "hasRelayAnchor": true,
       "bossId": "golden_shepherd_crown",
-      "enemySpawns": [],
+      "enemySpawns": [
+        {
+          "enemyId": "spire_cantor",
+          "x": 420,
+          "y": 540,
+          "patrolRadiusPx": 110
+        },
+        {
+          "enemyId": "golden_shepherd_crown",
+          "x": 1080,
+          "y": 540,
+          "isBoss": true
+        }
+      ],
+      "pickupSpawns": [],
       "exits": [
         {
           "doorId": "south_viaduct",

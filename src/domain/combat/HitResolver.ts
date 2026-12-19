@@ -25,7 +25,7 @@ export interface CombatModifiers {
   readonly decayMultiplier?: number;
 }
 
-export type PlayerAttackKind = 'light' | 'heavy' | 'guard_counter';
+export type PlayerAttackKind = 'light' | 'heavy' | 'guard_counter' | 'plunge' | 'riposte';
 
 export interface PlayerHitInput {
   readonly attackKind: PlayerAttackKind;
@@ -194,9 +194,10 @@ export function resolvePlayerHit(input: PlayerHitInput): PlayerHitResult {
   const classVeilMult = safePos(input.classVeilBreakMultiplier, 1.0);
   const classCritMult = safePos(input.classCritMultiplier ?? 1.0, 1.0);
 
-  // Per V4.0 balance spec, classVeilBreakMultiplier boosts Heavy/GuardCounter (not Light spam by default)
+  // Per V4.0 balance spec, classVeilBreakMultiplier boosts Heavy/GuardCounter/Plunge/Riposte (not Light spam by default)
   const applyVeilMult = input.attackKind !== 'light' || input.applyVeilBonusOnLight === true;
-  const scaledVeilDamage = Math.round(baseVeil * (applyVeilMult ? classVeilMult : 1.0));
+  const attackVeilMult = input.attackKind === 'plunge' ? 1.5 : 1.0;
+  const scaledVeilDamage = Math.round(baseVeil * (applyVeilMult ? classVeilMult : 1.0) * attackVeilMult);
   const rawVeilOutcome = applyVeilDamage(input.targetVeil, scaledVeilDamage);
   const nextTargetVeil = extendVeilBreakDuration(
     rawVeilOutcome.next,
@@ -208,13 +209,20 @@ export function resolvePlayerHit(input: PlayerHitInput): PlayerHitResult {
 
   const gcPostureMult =
     input.attackKind === 'guard_counter' ? safePos(mods?.guardCounterPostureMultiplier ?? 1.0, 1.0) : 1.0;
-  const finalPostureDamage = Math.round(basePosture * gcPostureMult);
+  const attackPostureMult = input.attackKind === 'plunge' ? 1.75 : 1.0;
+  const finalPostureDamage = Math.round(basePosture * gcPostureMult * attackPostureMult);
 
-  const isCritical = Boolean(input.isBackstabOrStaggered) || veilOutcome.next.isBroken;
+  const isCritical =
+    input.attackKind === 'riposte' || Boolean(input.isBackstabOrStaggered) || veilOutcome.next.isBroken;
   const critExecMult = safePos(mods?.criticalExecutionMultiplier ?? 1.0, 1.0);
   const effectiveCritMultiplier = isCritical ? Math.max(1.0, classCritMult) * critExecMult : 1.0;
+  const attackDamageMult =
+    input.attackKind === 'riposte' ? 2.4 : input.attackKind === 'plunge' ? 1.5 : 1.0;
 
-  const finalHpDamage = Math.max(0, Math.round(baseDmg * veilOutcome.damageMultiplier * effectiveCritMultiplier));
+  const finalHpDamage = Math.max(
+    0,
+    Math.round(baseDmg * attackDamageMult * veilOutcome.damageMultiplier * effectiveCritMultiplier),
+  );
   const nextTargetHp = Math.max(0, Math.round(safeNonNeg(input.targetHp) - finalHpDamage));
 
   const maxPosture = safeNonNeg(input.targetMaxPosture);
@@ -241,13 +249,16 @@ export function resolvePlayerHit(input: PlayerHitInput): PlayerHitResult {
     nextPlayerHp = Math.min(safeNonNeg(input.playerMaxHp), nextPlayerHp + healFromCrit);
   }
 
-  const hitStopFrames = veilOutcome.justBroke
-    ? 7
-    : postureBroken
-      ? 6
-      : input.attackKind === 'light'
-        ? 3
-        : 5;
+  const hitStopFrames =
+    input.attackKind === 'riposte'
+      ? 9
+      : veilOutcome.justBroke || input.attackKind === 'plunge'
+        ? 7
+        : postureBroken
+          ? 6
+          : input.attackKind === 'light'
+            ? 3
+            : 5;
 
   return {
     finalHpDamage,

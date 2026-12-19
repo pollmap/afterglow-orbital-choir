@@ -3,8 +3,15 @@ import classesData from '../data/progression/starting-classes.json';
 import weaponsData from '../data/combat/weapons-and-rites.json';
 import diagnosticTiersData from '../data/lore/astrolabe-diagnostic-tiers.json';
 import worldGraphData from '../data/world/world-graph.json';
+import {
+  DEFAULT_ACTION_BINDINGS,
+  formatInputSourceLabel,
+  type GameAction,
+} from '../domain/input/InputActions';
 import { selectTieredText, type AstrolabeTier } from '../domain/quests/StoryState';
 import type { SkyAlertStage } from '../domain/world/SkyAlertSystem';
+import { resolveAssetUrl } from '../infrastructure/assets/resolveAssetUrl';
+import { GamepadUiNav } from './GamepadUiNav';
 
 export type ToastVariant = 'gold' | 'cyan' | 'crimson';
 
@@ -27,6 +34,7 @@ export interface HudBossSnapshot {
 export interface HudSnapshot {
   readonly classId: string;
   readonly classNameKo?: string;
+  readonly level?: number;
   readonly weaponId?: string;
   readonly weaponNameKo?: string;
   readonly hp: number;
@@ -55,15 +63,24 @@ export interface HudSnapshot {
   readonly orbitalBeamTelegraphRatio?: number;
   readonly orbitalBeamActive?: boolean;
   readonly interactPrompt?: string | null;
+  readonly ripostePrompt?: string | null;
   readonly boss?: HudBossSnapshot | null;
   readonly audioMuted?: boolean;
+  readonly activeDevice?: 'kbm' | 'gamepad';
+  readonly promptLabels?: Partial<Record<GameAction, string>>;
 }
 
 export interface HudControllerOptions {
   readonly container?: HTMLElement | string;
   readonly onToggleMute?: () => void;
   readonly onCycleAstrolabeTier?: () => void;
+  readonly onOpenWorldMap?: () => void;
+  readonly onOpenEquipment?: () => void;
+  readonly onOpenSettings?: () => void;
+  readonly getPromptLabel?: (action: GameAction) => string;
   readonly initialLegendOpen?: boolean;
+  readonly onUiHover?: () => void;
+  readonly onUiConfirm?: () => void;
 }
 
 interface ClassRecord {
@@ -127,6 +144,23 @@ const UI_STYLE_BY_TIER: Readonly<Record<AstrolabeTier, string>> = {
   2: 'telemetry_cyan',
   3: 'oscilloscope_terminal',
 };
+
+const WEAPON_ICON_MAP: Readonly<Record<string, string>> = {
+  wayfarer_longsword: 'assets/sprites/weapons/wayfarer_longsword.png',
+  cathedral_mace: 'assets/sprites/weapons/cathedral_mace.png',
+  astral_rapier: 'assets/sprites/weapons/astral_rapier.png',
+  cathedral_halberd: 'assets/sprites/weapons/cathedral_halberd.png',
+  leaden_greatsword: 'assets/sprites/weapons/leaden_greatsword.png',
+  curved_twin_daggers: 'assets/sprites/weapons/curved_twin_daggers.png',
+  cistern_flail: 'assets/sprites/weapons/cistern_flail.png',
+  cloister_twinblade: 'assets/sprites/weapons/cloister_twinblade.png',
+  meridian_greataxe: 'assets/sprites/weapons/meridian_greataxe.png',
+  seraphic_estoc: 'assets/sprites/weapons/seraphic_estoc.png',
+};
+
+function resolveWeaponIconUrl(weaponId: string): string {
+  return resolveAssetUrl(WEAPON_ICON_MAP[weaponId] ?? 'assets/sprites/weapons/wayfarer_longsword.png');
+}
 
 function clampPct(current: number, max: number): number {
   if (!Number.isFinite(current) || !Number.isFinite(max) || max <= 0) return 0;
@@ -198,13 +232,13 @@ function getSpeakerIconSvg(muted: boolean): string {
   return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>';
 }
 
-function parseInteractPrompt(raw: string): { key: string; label: string } {
+function parseInteractPrompt(raw: string, fallbackKey = 'E'): { key: string; label: string } {
   const trimmed = raw.trim();
   const match = /^\[([^\]]+)\]\s*(.+)$/.exec(trimmed);
   if (match) {
     return { key: match[1]!, label: match[2]! };
   }
-  return { key: 'E', label: trimmed };
+  return { key: fallbackKey, label: trimmed };
 }
 
 /**
@@ -218,11 +252,12 @@ export class HudController {
   private destroyed = false;
   private legendOpen: boolean;
 
-  // Cached DOM references
   private readonly classEmblemEl: HTMLDivElement;
   private readonly classNameEl: HTMLSpanElement;
+  private readonly levelBadgeEl: HTMLSpanElement;
   private readonly classDiagTagEl: HTMLSpanElement;
-  private readonly weaponLabelEl: HTMLDivElement;
+  private readonly weaponIconEl: HTMLImageElement;
+  private readonly weaponLabelEl: HTMLSpanElement;
 
   private readonly hpValEl: HTMLSpanElement;
   private readonly hpFillEl: HTMLDivElement;
@@ -240,12 +275,14 @@ export class HudController {
 
   private readonly riteSlotEl: HTMLDivElement;
   private readonly riteIconEl: HTMLDivElement;
+  private readonly riteKeycapEl: HTMLSpanElement;
   private readonly riteSweepEl: HTMLDivElement;
   private readonly riteCdNumEl: HTMLDivElement;
   private readonly riteNameEl: HTMLSpanElement;
   private readonly riteCostEl: HTMLDivElement;
 
   private readonly flaskValEl: HTMLSpanElement;
+  private readonly flaskSubEl: HTMLSpanElement;
   private readonly residueValEl: HTMLSpanElement;
   private readonly residueSubEl: HTMLSpanElement;
 
@@ -259,15 +296,26 @@ export class HudController {
   private readonly skySubEl: HTMLSpanElement;
   private readonly skyDiagEl: HTMLSpanElement;
 
+  private readonly mapBtnEl: HTMLButtonElement;
+  private readonly mapKeyEl: HTMLSpanElement;
+  private readonly equipBtnEl: HTMLButtonElement;
+  private readonly equipKeyEl: HTMLSpanElement;
+  private readonly settingsBtnEl: HTMLButtonElement;
+  private readonly settingsKeyEl: HTMLSpanElement;
   private readonly muteBtnEl: HTMLButtonElement;
   private readonly muteIconEl: HTMLSpanElement;
   private readonly muteLabelEl: HTMLSpanElement;
   private readonly legendBtnEl: HTMLButtonElement;
   private readonly legendPanelEl: HTMLDivElement;
+  private readonly legendRowsEl: HTMLDivElement;
 
   private readonly interactPromptEl: HTMLDivElement;
   private readonly interactKeyEl: HTMLSpanElement;
   private readonly interactLabelEl: HTMLSpanElement;
+
+  private readonly ripostePromptEl: HTMLDivElement;
+  private readonly riposteKeyEl: HTMLSpanElement;
+  private readonly riposteLabelEl: HTMLSpanElement;
 
   private readonly bossBarEl: HTMLDivElement;
   private readonly bossNameEl: HTMLSpanElement;
@@ -298,6 +346,7 @@ export class HudController {
   private readonly victorySummaryEl: HTMLDivElement;
   private readonly victoryBtnEl: HTMLButtonElement;
   private victoryCallback: (() => void) | null = null;
+  private readonly gamepadNav: GamepadUiNav;
 
   // Dirty-checking cache keys
   private prevThemeTier: AstrolabeTier | null = null;
@@ -310,6 +359,8 @@ export class HudController {
   private prevZoneKey = '';
   private prevSkyKey = '';
   private prevInteractKey = '';
+  private prevRiposteKey = '';
+  private prevPromptsKey = '';
   private prevBossKey = '';
   private prevMuted: boolean | null = null;
 
@@ -331,9 +382,13 @@ export class HudController {
           <div class="ag-class-identity">
             <div class="ag-class-row">
               <span class="ag-class-name" data-el="class-name">유랑 기사</span>
+              <span class="ag-level-badge" data-el="level-badge">Lv.1</span>
               <span class="ag-diag-tag" data-el="class-diag"></span>
             </div>
-            <div class="ag-weapon-label" data-el="weapon-label">유랑 기사의 장검</div>
+            <div class="ag-weapon-row">
+              <img class="ag-weapon-thumb" data-el="weapon-icon" src="${resolveAssetUrl('assets/sprites/weapons/wayfarer_longsword.png')}" alt="장착 무기" />
+              <span class="ag-weapon-label" data-el="weapon-label">유랑 기사의 장검</span>
+            </div>
           </div>
         </div>
 
@@ -383,7 +438,7 @@ export class HudController {
             </div>
             <div class="ag-rite-info">
               <div class="ag-rite-top">
-                <span class="ag-keycap">Q</span>
+                <span class="ag-keycap" data-el="rite-keycap">Q</span>
                 <span class="ag-rite-name" data-el="rite-name">종소리의 파동</span>
               </div>
               <div class="ag-rite-cost" data-el="rite-cost">공명 30</div>
@@ -392,15 +447,15 @@ export class HudController {
 
           <div class="ag-frame ag-mini-slot" aria-label="치유 성유">
             <div class="ag-mini-slot-top">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6M10 3v5l-5 9a2 2 0 0 0 1.7 3h10.6A2 2 0 0 0 19 17l-5-9V3"/></svg>
+              <img class="ag-ui-icon" src="${resolveAssetUrl('assets/ui/icon_chalice.png')}" alt="치유 성유" />
               <span class="ag-mini-slot-val" data-el="flask-val">3</span>
             </div>
-            <span class="ag-mini-slot-sub">[R] 성유</span>
+            <span class="ag-mini-slot-sub" data-el="flask-sub">[R] 성유</span>
           </div>
 
           <div class="ag-frame ag-mini-slot" aria-label="잔재">
             <div class="ag-mini-slot-top">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="12,3 19,12 12,21 5,12"/></svg>
+              <img class="ag-ui-icon" src="${resolveAssetUrl('assets/ui/icon_remnant.png')}" alt="잔재" />
               <span class="ag-mini-slot-val" data-el="residue-val">0</span>
             </div>
             <span class="ag-mini-slot-sub" data-el="residue-sub">잔재</span>
@@ -414,7 +469,7 @@ export class HudController {
           <div class="ag-zone-badges">
             <button type="button" class="ag-tier-badge" data-el="tier-badge">
               <span data-el="tier-text">성좌의 Lv.0</span>
-              <span class="ag-tier-hint" data-el="tier-hint" hidden>[M]</span>
+              <span class="ag-tier-hint" data-el="tier-hint" hidden>[F1]</span>
             </button>
           </div>
         </div>
@@ -429,9 +484,24 @@ export class HudController {
         </div>
 
         <div class="ag-top-actions">
+          <button type="button" class="ag-icon-btn" data-el="map-btn" title="세계 지도 열기">
+            <img class="ag-ui-icon-sm" src="${resolveAssetUrl('assets/ui/icon_map.png')}" alt="지도" />
+            <span class="ag-keycap" data-el="map-key">M</span>
+            <span>지도</span>
+          </button>
+          <button type="button" class="ag-icon-btn" data-el="equip-btn" title="장비 및 상태 열기">
+            <img class="ag-ui-icon-sm" src="${resolveAssetUrl('assets/ui/icon_equip.png')}" alt="장비" />
+            <span class="ag-keycap" data-el="equip-key">Tab</span>
+            <span>장비</span>
+          </button>
           <button type="button" class="ag-icon-btn" data-el="legend-btn" aria-expanded="false">
             <span class="ag-keycap">H</span>
             <span>조작</span>
+          </button>
+          <button type="button" class="ag-icon-btn" data-el="settings-btn" title="설정 및 키 변경">
+            <img class="ag-ui-icon-sm" src="${resolveAssetUrl('assets/ui/icon_altar.png')}" alt="설정" />
+            <span class="ag-keycap" data-el="settings-key">Esc</span>
+            <span>설정</span>
           </button>
           <button type="button" class="ag-icon-btn" data-el="mute-btn" aria-pressed="false" title="오디오 음소거 전환">
             <span data-el="mute-icon"></span>
@@ -439,6 +509,11 @@ export class HudController {
           </button>
         </div>
       </section>
+
+      <div class="ag-frame ag-riposte-prompt" data-el="riposte-prompt" role="status" aria-live="polite">
+        <span class="ag-keycap" data-el="riposte-key">LMB / F</span>
+        <span data-el="riposte-label">치명타 (Riposte)</span>
+      </div>
 
       <div class="ag-frame ag-interact-prompt" data-el="interact-prompt" role="status" aria-live="polite">
         <span class="ag-keycap" data-el="interact-key">E</span>
@@ -474,13 +549,7 @@ export class HudController {
 
       <aside class="ag-frame ag-controls-legend" data-el="legend-panel" aria-label="조작 안내">
         <div class="ag-legend-title">순례 조작 안내</div>
-        <div class="ag-legend-row"><span>이동 / 도약</span><span class="ag-legend-keys">A·D / Space</span></div>
-        <div class="ag-legend-row"><span>약공격 / 가드 카운터</span><span class="ag-legend-keys">J</span></div>
-        <div class="ag-legend-row"><span>강공격</span><span class="ag-legend-keys">K</span></div>
-        <div class="ag-legend-row"><span>방어 / 정밀 쳐내기</span><span class="ag-legend-keys">L / Shift</span></div>
-        <div class="ag-legend-row"><span>기도·비술 / 성유</span><span class="ag-legend-keys">Q / R</span></div>
-        <div class="ag-legend-row"><span>상호작용 / 제단·회로</span><span class="ag-legend-keys">E / Tab</span></div>
-        <div class="ag-legend-row"><span>조작 안내 숨김</span><span class="ag-legend-keys">H</span></div>
+        <div data-el="legend-rows"></div>
       </aside>
 
       <div class="ag-area-banner" data-el="area-banner" aria-live="polite">
@@ -512,8 +581,10 @@ export class HudController {
 
     this.classEmblemEl = this.q<HTMLDivElement>('class-emblem');
     this.classNameEl = this.q<HTMLSpanElement>('class-name');
+    this.levelBadgeEl = this.q<HTMLSpanElement>('level-badge');
     this.classDiagTagEl = this.q<HTMLSpanElement>('class-diag');
-    this.weaponLabelEl = this.q<HTMLDivElement>('weapon-label');
+    this.weaponIconEl = this.q<HTMLImageElement>('weapon-icon');
+    this.weaponLabelEl = this.q<HTMLSpanElement>('weapon-label');
 
     this.hpValEl = this.q<HTMLSpanElement>('hp-val');
     this.hpFillEl = this.q<HTMLDivElement>('hp-fill');
@@ -531,12 +602,14 @@ export class HudController {
 
     this.riteSlotEl = this.q<HTMLDivElement>('rite-slot');
     this.riteIconEl = this.q<HTMLDivElement>('rite-icon');
+    this.riteKeycapEl = this.q<HTMLSpanElement>('rite-keycap');
     this.riteSweepEl = this.q<HTMLDivElement>('rite-sweep');
     this.riteCdNumEl = this.q<HTMLDivElement>('rite-cd-num');
     this.riteNameEl = this.q<HTMLSpanElement>('rite-name');
     this.riteCostEl = this.q<HTMLDivElement>('rite-cost');
 
     this.flaskValEl = this.q<HTMLSpanElement>('flask-val');
+    this.flaskSubEl = this.q<HTMLSpanElement>('flask-sub');
     this.residueValEl = this.q<HTMLSpanElement>('residue-val');
     this.residueSubEl = this.q<HTMLSpanElement>('residue-sub');
 
@@ -550,15 +623,26 @@ export class HudController {
     this.skySubEl = this.q<HTMLSpanElement>('sky-sub');
     this.skyDiagEl = this.q<HTMLSpanElement>('sky-diag');
 
+    this.mapBtnEl = this.q<HTMLButtonElement>('map-btn');
+    this.mapKeyEl = this.q<HTMLSpanElement>('map-key');
+    this.equipBtnEl = this.q<HTMLButtonElement>('equip-btn');
+    this.equipKeyEl = this.q<HTMLSpanElement>('equip-key');
+    this.settingsBtnEl = this.q<HTMLButtonElement>('settings-btn');
+    this.settingsKeyEl = this.q<HTMLSpanElement>('settings-key');
     this.muteBtnEl = this.q<HTMLButtonElement>('mute-btn');
     this.muteIconEl = this.q<HTMLSpanElement>('mute-icon');
     this.muteLabelEl = this.q<HTMLSpanElement>('mute-label');
     this.legendBtnEl = this.q<HTMLButtonElement>('legend-btn');
     this.legendPanelEl = this.q<HTMLDivElement>('legend-panel');
+    this.legendRowsEl = this.q<HTMLDivElement>('legend-rows');
 
     this.interactPromptEl = this.q<HTMLDivElement>('interact-prompt');
     this.interactKeyEl = this.q<HTMLSpanElement>('interact-key');
     this.interactLabelEl = this.q<HTMLSpanElement>('interact-label');
+
+    this.ripostePromptEl = this.q<HTMLDivElement>('riposte-prompt');
+    this.riposteKeyEl = this.q<HTMLSpanElement>('riposte-key');
+    this.riposteLabelEl = this.q<HTMLSpanElement>('riposte-label');
 
     this.bossBarEl = this.q<HTMLDivElement>('boss-bar');
     this.bossNameEl = this.q<HTMLSpanElement>('boss-name');
@@ -587,14 +671,33 @@ export class HudController {
     this.victorySummaryEl = this.q<HTMLDivElement>('victory-summary');
     this.victoryBtnEl = this.q<HTMLButtonElement>('victory-btn');
 
+    this.weaponIconEl.addEventListener('error', () => {
+      if (!this.weaponIconEl.src.endsWith('wayfarer_longsword.png')) {
+        this.weaponIconEl.src = resolveAssetUrl('assets/sprites/weapons/wayfarer_longsword.png');
+      }
+    });
+
     // Initial icons and toggle state
     this.classEmblemEl.innerHTML = getClassEmblemSvg('wayfarer_knight');
     this.riteIconEl.innerHTML = getRiteIconSvg('pulse');
     this.skyIconEl.innerHTML = getSkyIconSvg('grace');
     this.muteIconEl.innerHTML = getSpeakerIconSvg(false);
+    this.renderLegendRows(undefined);
     this.applyLegendState();
 
     // Event bindings
+    this.mapBtnEl.addEventListener('click', () => {
+      this.options.onOpenWorldMap?.();
+    });
+
+    this.equipBtnEl.addEventListener('click', () => {
+      this.options.onOpenEquipment?.();
+    });
+
+    this.settingsBtnEl.addEventListener('click', () => {
+      this.options.onOpenSettings?.();
+    });
+
     this.muteBtnEl.addEventListener('click', () => {
       this.options.onToggleMute?.();
     });
@@ -610,15 +713,43 @@ export class HudController {
     });
 
     this.deathBtnEl.addEventListener('click', () => {
+      this.options.onUiConfirm?.();
       const cb = this.deathCallback;
       this.hideDeathOverlay();
       cb?.();
     });
 
     this.victoryBtnEl.addEventListener('click', () => {
+      this.options.onUiConfirm?.();
       const cb = this.victoryCallback;
       this.hideVictoryBanner();
       cb?.();
+    });
+
+    this.gamepadNav = new GamepadUiNav({
+      rootEl: this.root,
+      isActive: () =>
+        !this.destroyed &&
+        (this.deathOverlayEl.classList.contains('is-visible') ||
+          this.victoryOverlayEl.classList.contains('is-visible')),
+      getFocusables: () =>
+        this.deathOverlayEl.classList.contains('is-visible')
+          ? [this.deathBtnEl]
+          : this.victoryOverlayEl.classList.contains('is-visible')
+            ? [this.victoryBtnEl]
+            : [],
+      onConfirm: (el) => {
+        if (!el) return false;
+        el.click();
+        return true;
+      },
+      onStart: (el) => {
+        if (!el) return false;
+        el.click();
+        return true;
+      },
+      onHoverAudio: () => this.options.onUiHover?.(),
+      onConfirmAudio: () => this.options.onUiConfirm?.(),
     });
 
     this.boundKeyDown = (ev: KeyboardEvent): void => {
@@ -645,6 +776,48 @@ export class HudController {
     return el;
   }
 
+  private resolveActionLabel(action: GameAction, snapshot?: HudSnapshot): string {
+    return (
+      snapshot?.promptLabels?.[action] ??
+      this.options.getPromptLabel?.(action) ??
+      formatInputSourceLabel(DEFAULT_ACTION_BINDINGS[action].primary)
+    );
+  }
+
+  private renderLegendRows(snapshot?: HudSnapshot): void {
+    const left = this.resolveActionLabel('move_left', snapshot);
+    const right = this.resolveActionLabel('move_right', snapshot);
+    const down = this.resolveActionLabel('move_down', snapshot);
+    const jump = this.resolveActionLabel('jump', snapshot);
+    const dodge = this.resolveActionLabel('dodge', snapshot);
+    const light = this.resolveActionLabel('light_attack', snapshot);
+    const heavy = this.resolveActionLabel('heavy_attack', snapshot);
+    const guard = this.resolveActionLabel('guard_parry', snapshot);
+    const rite = this.resolveActionLabel('rite', snapshot);
+    const heal = this.resolveActionLabel('heal', snapshot);
+    const interact = this.resolveActionLabel('interact', snapshot);
+    const mapKey = this.resolveActionLabel('world_map', snapshot);
+    const equipKey = this.resolveActionLabel('equipment_menu', snapshot);
+    const tierKey = this.resolveActionLabel('astrolabe_tier', snapshot);
+
+    const rows: ReadonlyArray<readonly [string, string]> = [
+      ['이동 / 도약', `${left}·${right} / ${jump}`],
+      ['약공격 / 치명타', `${light} (3연타)`],
+      ['강공격 / 낙하공격', `${heavy} · ${light} 길게 / 공중 ${down}+${light}`],
+      ['방어·패리 / 회피', `${guard} / ${dodge}`],
+      ['기도·비술 / 성유', `${rite} / ${heal}`],
+      ['상호작용 / 지도·장비', `${interact} / ${mapKey}·${equipKey}`],
+      ['성좌의 / 조작 안내', `${tierKey} / H`],
+    ];
+
+    this.legendRowsEl.innerHTML = rows
+      .map(
+        ([label, keys]) =>
+          `<div class="ag-legend-row"><span>${label}</span><span class="ag-legend-keys">${keys}</span></div>`,
+      )
+      .join('');
+  }
+
   public getRootElement(): HTMLElement {
     return this.root;
   }
@@ -666,6 +839,7 @@ export class HudController {
 
     const tier = snapshot.astrolabeTier;
     this.syncTheme(tier);
+    this.syncPrompts(snapshot);
     this.syncIdentity(snapshot, tier);
     this.syncHp(snapshot);
     this.syncStamina(snapshot);
@@ -674,7 +848,8 @@ export class HudController {
     this.syncCounters(snapshot, tier);
     this.syncZoneAndTier(snapshot, tier);
     this.syncSkyAlert(snapshot, tier);
-    this.syncInteractPrompt(snapshot.interactPrompt ?? null);
+    this.syncInteractPrompt(snapshot.interactPrompt ?? null, snapshot);
+    this.syncRipostePrompt(snapshot.ripostePrompt ?? null, snapshot);
     this.syncBossBar(snapshot.boss ?? null, tier);
     this.syncMute(Boolean(snapshot.audioMuted));
   }
@@ -687,10 +862,34 @@ export class HudController {
     this.prevThemeTier = tier;
   }
 
+  private syncPrompts(snapshot: HudSnapshot): void {
+    const riteKey = this.resolveActionLabel('rite', snapshot);
+    const healKey = this.resolveActionLabel('heal', snapshot);
+    const mapKey = this.resolveActionLabel('world_map', snapshot);
+    const equipKey = this.resolveActionLabel('equipment_menu', snapshot);
+    const tierKey = this.resolveActionLabel('astrolabe_tier', snapshot);
+    const pauseKey = this.resolveActionLabel('pause', snapshot);
+    const lightKey = this.resolveActionLabel('light_attack', snapshot);
+    const device = snapshot.activeDevice ?? 'kbm';
+
+    const key = [riteKey, healKey, mapKey, equipKey, tierKey, pauseKey, lightKey, device].join('|');
+    if (key === this.prevPromptsKey) return;
+    this.prevPromptsKey = key;
+
+    this.riteKeycapEl.textContent = riteKey;
+    this.flaskSubEl.textContent = `[${healKey}] 성유`;
+    this.mapKeyEl.textContent = mapKey;
+    this.equipKeyEl.textContent = equipKey;
+    this.tierHintEl.textContent = `[${tierKey}]`;
+    this.settingsKeyEl.textContent = pauseKey;
+    this.renderLegendRows(snapshot);
+  }
+
   private syncIdentity(snapshot: HudSnapshot, tier: AstrolabeTier): void {
     const classRec = CLASS_MAP.get(snapshot.classId);
     const className = snapshot.classNameKo ?? classRec?.nameKo ?? snapshot.classId;
-    const resolvedWeaponId = snapshot.weaponId ?? classRec?.startingWeaponId ?? '';
+    const level = Math.max(1, Math.floor(snapshot.level ?? 1));
+    const resolvedWeaponId = snapshot.weaponId ?? classRec?.startingWeaponId ?? 'wayfarer_longsword';
     const weaponRec = WEAPON_MAP.get(resolvedWeaponId);
     const weaponName =
       snapshot.weaponNameKo ??
@@ -702,12 +901,15 @@ export class HudController {
           ? `UNIT::${snapshot.classId.toUpperCase()}`
           : '';
 
-    const key = `${snapshot.classId}|${className}|${weaponName}|${tier}`;
+    const key = `${snapshot.classId}|${level}|${className}|${resolvedWeaponId}|${weaponName}|${tier}`;
     if (key === this.prevIdentityKey) return;
     this.prevIdentityKey = key;
 
     this.classEmblemEl.innerHTML = getClassEmblemSvg(snapshot.classId);
     this.classNameEl.textContent = className;
+    this.levelBadgeEl.textContent = `Lv.${level}`;
+    this.weaponIconEl.src = resolveWeaponIconUrl(resolvedWeaponId);
+    this.weaponIconEl.alt = weaponName;
     this.weaponLabelEl.textContent = weaponName;
     this.classDiagTagEl.textContent = diagText;
   }
@@ -751,7 +953,6 @@ export class HudController {
     this.prevResKey = key;
 
     const pct = clampPct(cur, max).toFixed(2);
-    // Strict Tier 0/1 medieval terminology — never say "Interference" at Tier 0!
     this.resLabelEl.textContent = tier >= 2 ? '공명 간섭' : '신앙 공명';
     this.resOverloadBadgeEl.textContent =
       tier >= 2 ? (overloaded ? 'RESONANCE_ERR' : 'OVERLOAD') : overloaded ? '공명 폭주' : '과열 경고';
@@ -848,7 +1049,7 @@ export class HudController {
     }
   }
 
-  private syncInteractPrompt(prompt: string | null): void {
+  private syncInteractPrompt(prompt: string | null, snapshot: HudSnapshot): void {
     const normalized = prompt ? prompt.trim() : '';
     if (normalized === this.prevInteractKey) return;
     this.prevInteractKey = normalized;
@@ -858,10 +1059,27 @@ export class HudController {
       return;
     }
 
-    const parsed = parseInteractPrompt(normalized);
+    const parsed = parseInteractPrompt(normalized, this.resolveActionLabel('interact', snapshot));
     this.interactKeyEl.textContent = parsed.key;
     this.interactLabelEl.textContent = parsed.label;
     this.interactPromptEl.classList.add('is-visible');
+  }
+
+  private syncRipostePrompt(prompt: string | null, snapshot: HudSnapshot): void {
+    const normalized = prompt ? prompt.trim() : '';
+    if (normalized === this.prevRiposteKey) return;
+    this.prevRiposteKey = normalized;
+
+    if (!normalized) {
+      this.ripostePromptEl.classList.remove('is-visible');
+      return;
+    }
+
+    const lightKey = this.resolveActionLabel('light_attack', snapshot);
+    const parsed = parseInteractPrompt(normalized, lightKey);
+    this.riposteKeyEl.textContent = parsed.key;
+    this.riposteLabelEl.textContent = parsed.label;
+    this.ripostePromptEl.classList.add('is-visible');
   }
 
   private syncBossBar(boss: HudBossSnapshot | null, tier: AstrolabeTier): void {
@@ -919,7 +1137,7 @@ export class HudController {
     this.bossNameEl.textContent = resolvedTitle;
     this.bossPhaseEl.hidden = boss.phase !== 2;
     this.bossPhaseEl.textContent = tier >= 2 ? 'PHASE 2 · RAIL SURGE' : '제2위상';
-    this.bossDiagEl.textContent = tier >= 2 ? (veilBroken ? 'STEEL_CORE' : 'WARDEN-04') : '';
+    this.bossDiagEl.textContent = tier >= 2 ? (veilBroken ? 'STEEL_CORE' : boss.id.toUpperCase()) : '';
 
     const hpPct = clampPct(hp, maxHp).toFixed(2);
     this.bossHpNumEl.textContent = `${hp} / ${maxHp}`;
@@ -991,7 +1209,6 @@ export class HudController {
     toast.append(titleEl, bodyEl);
     this.toastRegionEl.appendChild(toast);
 
-    // Keep toast stack lean so viewport stays uncluttered
     while (this.toastRegionEl.children.length > 3) {
       this.toastRegionEl.firstElementChild?.remove();
     }
@@ -1010,12 +1227,15 @@ export class HudController {
       this.deathSubEl.textContent = subtitleKo;
     }
     this.deathOverlayEl.classList.add('is-visible');
+    this.gamepadNav.snapshotButtons();
+    this.gamepadNav.syncFocus(false);
     this.deathBtnEl.focus();
   }
 
   public hideDeathOverlay(): void {
     this.deathCallback = null;
     this.deathOverlayEl.classList.remove('is-visible');
+    this.gamepadNav.clearHighlight();
   }
 
   public showVictoryBanner(choiceSummary: string, onContinue: () => void, titleKo?: string): void {
@@ -1026,17 +1246,21 @@ export class HudController {
     }
     this.victorySummaryEl.textContent = choiceSummary;
     this.victoryOverlayEl.classList.add('is-visible');
+    this.gamepadNav.snapshotButtons();
+    this.gamepadNav.syncFocus(false);
     this.victoryBtnEl.focus();
   }
 
   public hideVictoryBanner(): void {
     this.victoryCallback = null;
     this.victoryOverlayEl.classList.remove('is-visible');
+    this.gamepadNav.clearHighlight();
   }
 
   public destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
+    this.gamepadNav.destroy();
     window.removeEventListener('keydown', this.boundKeyDown);
     for (const id of this.timers) {
       window.clearTimeout(id);

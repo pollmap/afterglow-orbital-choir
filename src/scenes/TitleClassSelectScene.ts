@@ -3,14 +3,21 @@ import '../ui/styles/gothic-hud.css';
 import classesData from '../data/progression/starting-classes.json';
 import weaponsData from '../data/combat/weapons-and-rites.json';
 import worldGraphData from '../data/world/world-graph.json';
-import { GOTHIC_PALETTE } from '../gameplay/vfx/GothicTileIndices';
-import { drawGothicCharacterRig, type RigAttackPhase } from '../gameplay/vfx/GothicVfx';
+import {
+  getPlayerAnimKey,
+  getPlayerTextureKey,
+  TITLE_KEY_ART_ASSET,
+} from '../gameplay/vfx/GothicTileIndices';
+import { rebindAction } from '../domain/input/InputActions';
 import { GothicAudioEngine } from '../infrastructure/audio/GothicAudioEngine';
+import { InputBindingsRepository } from '../infrastructure/input/InputBindingsRepository';
 import {
   SaveRepository,
   createDefaultSaveData,
   type SaveGameData,
 } from '../infrastructure/save/SaveRepository';
+import { SettingsModal } from '../ui/SettingsModal';
+import { GamepadUiNav } from '../ui/GamepadUiNav';
 import {
   COMBAT_LAB_SCENE_KEY,
   TITLE_CLASS_SELECT_SCENE_KEY,
@@ -18,6 +25,7 @@ import {
 
 export const ROOM_SCENE_KEY = 'RoomScene' as const;
 export const AUDIO_REGISTRY_KEY = 'gothicAudioEngine' as const;
+const REDUCE_SHAKE_STORAGE_KEY = 'afterglow_v4_reduce_shake_v1';
 
 export interface RoomSceneStartData {
   readonly classId: string;
@@ -70,16 +78,6 @@ interface RoomNameRecord {
   readonly displayNameKo: string;
 }
 
-interface EmberParticle {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  radius: number;
-  alpha: number;
-  phase: number;
-}
-
 const CLASSES = classesData.classes as readonly StartingClassRecord[];
 
 const WEAPON_MAP = new Map<string, WeaponRecord>(
@@ -129,20 +127,42 @@ function writeWindowE2eState(snapshot: TitleE2eStateSnapshot): void {
     Object.freeze({ ...snapshot });
 }
 
+function loadReduceShake(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(REDUCE_SHAKE_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function saveReduceShake(value: boolean): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(REDUCE_SHAKE_STORAGE_KEY, value ? '1' : '0');
+    }
+  } catch {
+    // Ignore private storage errors
+  }
+}
+
 /**
  * TitleClassSelectScene — Atmospheric Dark Medieval Gothic Title & 6-Class Picker.
- * Pure Tier 0 diegetic presentation (zero sci-fi spoilers) with live animated
- * `drawGothicCharacterRig` pedestal preview, storm-lit Golden Seraph silhouette,
- * full keyboard + mouse controls, and SaveRepository Continue flow.
+ * Features cover-scaled `title_seraph_key` key art, real animated hero `Phaser.GameObjects.Sprite`
+ * previews, floating ember particles, `SettingsModal` keybind/audio configuration,
+ * and `SaveRepository` Continue flow.
  */
 export class TitleClassSelectScene extends Phaser.Scene {
   private readonly saveRepo = new SaveRepository();
+  private readonly bindingsRepo = new InputBindingsRepository();
   private audio: GothicAudioEngine | null = null;
   private detachAutoUnlock: (() => void) | null = null;
 
-  private backdropGfx: Phaser.GameObjects.Graphics | null = null;
-  private rigGfx: Phaser.GameObjects.Graphics | null = null;
-  private embers: EmberParticle[] = [];
+  private keyArtImage: Phaser.GameObjects.Image | null = null;
+  private previewSprite: Phaser.GameObjects.Sprite | null = null;
+  private previewHalo: Phaser.GameObjects.Image | null = null;
+  private emberEmitter: Phaser.GameObjects.Particles.ParticleEmitter | null = null;
+  private settingsModal: SettingsModal | null = null;
+  private gamepadNav: GamepadUiNav | null = null;
 
   private overlayRoot: HTMLDivElement | null = null;
   private classButtons: HTMLButtonElement[] = [];
@@ -156,10 +176,10 @@ export class TitleClassSelectScene extends Phaser.Scene {
 
   private selectedIndex = 0;
   private existingSave: SaveGameData | null = null;
-  private elapsedSec = 0;
-  private showcaseRemainingSec = 0;
   private hasTransitioned = false;
+  private reduceShake = false;
   private boundKeyDown: ((ev: KeyboardEvent) => void) | null = null;
+  private boundResize: ((gameSize: Phaser.Structs.Size) => void) | null = null;
 
   constructor() {
     super({ key: TITLE_CLASS_SELECT_SCENE_KEY });
@@ -168,11 +188,9 @@ export class TitleClassSelectScene extends Phaser.Scene {
   public init(): void {
     this.selectedIndex = 0;
     this.existingSave = this.saveRepo.load();
-    this.elapsedSec = 0;
-    this.showcaseRemainingSec = 0.45;
     this.hasTransitioned = false;
+    this.reduceShake = loadReduceShake();
     this.classButtons = [];
-    this.embers = [];
 
     if (this.existingSave) {
       const savedIdx = CLASSES.findIndex((c) => c.id === this.existingSave?.classId);
@@ -186,215 +204,98 @@ export class TitleClassSelectScene extends Phaser.Scene {
     const { width, height } = this.scale;
     this.cameras.main.setBackgroundColor('#0d0c11');
 
-    // Share a single GothicAudioEngine across Title -> RoomScene so the bell toll rings out cleanly
     const existingAudio = this.registry.get(AUDIO_REGISTRY_KEY) as GothicAudioEngine | undefined;
     this.audio = existingAudio ?? new GothicAudioEngine();
     if (!existingAudio) {
       this.registry.set(AUDIO_REGISTRY_KEY, this.audio);
     }
     this.detachAutoUnlock = this.audio.attachAutoUnlock();
+    this.audio.setMusicState('title', 1.0);
 
-    this.initEmbers(width, height);
-    this.backdropGfx = this.add.graphics().setDepth(1);
-    this.rigGfx = this.add.graphics().setDepth(5);
-
+    this.createKeyArtAndStage(width, height);
     this.mountOverlay();
-    this.renderSelectedClass();
+    this.settingsModal = new SettingsModal({
+      container: this.overlayRoot ?? document.body,
+      onUiHover: () => this.audio?.playUiHover(),
+      onUiConfirm: () => this.audio?.playUiConfirm(),
+    });
+
+    this.renderSelectedClass(false);
     this.bindKeyboardControls();
-    this.drawBackdrop(width, height, 0);
-    this.drawCharacterPreview(width, height, 0);
+    this.bindGamepadNavigation();
+
+    this.boundResize = (gameSize: Phaser.Structs.Size): void => {
+      this.layoutTitleStage(gameSize.width, gameSize.height);
+    };
+    this.scale.on(Phaser.Scale.Events.RESIZE, this.boundResize);
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.cleanupScene();
     });
   }
 
-  public override update(_time: number, delta: number): void {
-    const dtSec = Math.min(0.05, Math.max(0.001, delta / 1000));
-    this.elapsedSec += dtSec;
-    if (this.showcaseRemainingSec > 0) {
-      this.showcaseRemainingSec = Math.max(0, this.showcaseRemainingSec - dtSec);
+  private createKeyArtAndStage(width: number, height: number): void {
+    if (this.textures.exists(TITLE_KEY_ART_ASSET.key)) {
+      this.keyArtImage = this.add
+        .image(width * 0.5, height * 0.5, TITLE_KEY_ART_ASSET.key)
+        .setOrigin(0.5, 0.5)
+        .setDepth(1);
     }
 
-    const { width, height } = this.scale;
-    this.stepEmbers(dtSec, width, height);
-    this.drawBackdrop(width, height, this.elapsedSec);
-    this.drawCharacterPreview(width, height, this.elapsedSec);
-  }
+    if (this.textures.exists('seraph_halo')) {
+      this.previewHalo = this.add
+        .image(width * 0.21, height * 0.68, 'seraph_halo')
+        .setOrigin(0.5, 0.5)
+        .setDepth(3)
+        .setAlpha(0.24)
+        .setScale(0.92);
+    }
 
-  private initEmbers(width: number, height: number): void {
-    this.embers = [];
-    const count = 34;
-    for (let i = 0; i < count; i += 1) {
-      const seed = (i * 137.5) % 100;
-      this.embers.push({
-        x: ((i * 73 + 41) % width),
-        y: ((i * 97 + 29) % height),
-        vx: -8 + ((seed % 16) - 8) * 0.9,
-        vy: -(16 + (i % 6) * 6),
-        radius: 1.2 + (i % 3) * 0.65,
-        alpha: 0.25 + (i % 5) * 0.12,
-        phase: i * 0.7,
+    const initialClass = this.getSelectedClass();
+    const texKey = getPlayerTextureKey(initialClass.id);
+    if (this.textures.exists(texKey)) {
+      this.previewSprite = this.add
+        .sprite(width * 0.21, height * 0.805, texKey)
+        .setOrigin(0.5, 0.92)
+        .setScale(2.15)
+        .setDepth(6);
+    }
+
+    if (this.textures.exists('particle_ember')) {
+      this.emberEmitter = this.add.particles(0, 0, 'particle_ember', {
+        x: { min: 0, max: width },
+        y: height + 10,
+        lifespan: 4200,
+        speedY: { min: -58, max: -22 },
+        speedX: { min: -14, max: 14 },
+        scale: { start: 0.45, end: 0.08 },
+        alpha: { start: 0.65, end: 0 },
+        frequency: 150,
+        quantity: 1,
       });
+      this.emberEmitter.setDepth(4);
     }
+
+    this.layoutTitleStage(width, height);
   }
 
-  private stepEmbers(dtSec: number, width: number, height: number): void {
-    for (const ember of this.embers) {
-      ember.x += (ember.vx + Math.sin(this.elapsedSec * 1.8 + ember.phase) * 9) * dtSec;
-      ember.y += ember.vy * dtSec;
-      if (ember.y < -12) {
-        ember.y = height + 10;
-        ember.x = ((ember.x + 193) % width + width) % width;
-      }
-      if (ember.x < -12) ember.x = width + 8;
-      if (ember.x > width + 12) ember.x = -8;
-    }
-  }
-
-  private drawBackdrop(width: number, height: number, t: number): void {
-    const g = this.backdropGfx;
-    if (!g) return;
-    g.clear();
-
-    // Storm-lit obsidian cathedral sky bands
-    g.fillStyle(0x09080e, 1);
-    g.fillRect(0, 0, width, height);
-    g.fillStyle(0x111019, 0.85);
-    g.fillRect(0, Math.round(height * 0.22), width, Math.round(height * 0.45));
-    g.fillStyle(0x181620, 0.65);
-    g.fillRect(0, Math.round(height * 0.56), width, Math.round(height * 0.44));
-
-    // Distant atmospheric storm clouds & faint lightning pulse
-    const stormPulse = Math.max(0, Math.sin(t * 0.45) * Math.sin(t * 2.1 - 0.8));
-    const seraphX = Math.round(width * 0.22);
-    const seraphY = Math.round(height * 0.34);
-
-    g.fillStyle(0xb89352, 0.04 + stormPulse * 0.05);
-    g.fillCircle(seraphX, seraphY, 210);
-    g.fillStyle(0xd4a24c, 0.05 + stormPulse * 0.06);
-    g.fillCircle(seraphX, seraphY, 125);
-
-    // Subtle Golden Seraph silhouette high in the storm clouds (pure mythic Tier 0 silhouette)
-    const wingBeat = Math.sin(t * 1.15) * 9;
-    const haloAlpha = 0.22 + stormPulse * 0.14;
-    g.lineStyle(1.6, GOTHIC_PALETTE.tarnishedGold, haloAlpha);
-    g.strokeCircle(seraphX, seraphY - 32, 34);
-    g.lineStyle(1, GOTHIC_PALETTE.radiantGold, haloAlpha * 0.75);
-    g.strokeCircle(seraphX, seraphY - 32, 52);
-
-    // Six sculpted golden seraph wing silhouettes
-    for (const side of [-1, 1] as const) {
-      const wingTiers: ReadonlyArray<readonly [number, number, number]> = [
-        [-28, 128, -54],
-        [-10, 150, -14],
-        [10, 118, 28],
-      ];
-      wingTiers.forEach(([yOff, span, lift], idx) => {
-        const wAlpha = (0.14 - idx * 0.025) + stormPulse * 0.06;
-        g.fillStyle(GOTHIC_PALETTE.tarnishedGold, wAlpha);
-        g.beginPath();
-        g.moveTo(seraphX + side * 12, seraphY + yOff);
-        g.lineTo(seraphX + side * (span * 0.62), seraphY + yOff + lift * 0.6 + wingBeat * 0.6);
-        g.lineTo(seraphX + side * span, seraphY + yOff + lift + wingBeat);
-        g.lineTo(seraphX + side * (span * 0.52), seraphY + yOff + 22);
-        g.closePath();
-        g.fillPath();
-      });
+  private layoutTitleStage(width: number, height: number): void {
+    if (this.keyArtImage) {
+      const texImg = this.textures.get(TITLE_KEY_ART_ASSET.key).getSourceImage() as {
+        width?: number;
+        height?: number;
+      };
+      const texW = Math.max(1, texImg?.width ?? 1280);
+      const texH = Math.max(1, texImg?.height ?? 720);
+      // Exact 16:9 cover framing preserves the left-center Cathedral & Golden Seraph and dark right menu backdrop
+      const coverScale = Math.max(width / texW, height / texH);
+      this.keyArtImage.setPosition(width * 0.5, height * 0.5).setScale(coverScale);
     }
 
-    // Distant gothic cathedral spire silhouettes along horizon
-    const horizonY = Math.round(height * 0.72);
-    g.fillStyle(0x0c0b11, 0.92);
-    g.fillRect(0, horizonY, width, height - horizonY);
-    const spires: ReadonlyArray<readonly [number, number, number]> = [
-      [0.06, 62, 165],
-      [0.14, 46, 120],
-      [0.22, 74, 215],
-      [0.31, 48, 130],
-      [0.39, 54, 150],
-    ];
-    for (const [rx, sw, sh] of spires) {
-      const sx = Math.round(width * rx);
-      g.fillStyle(0x0e0d15, 0.94);
-      g.fillRect(sx - sw * 0.35, horizonY - sh * 0.62, sw * 0.7, sh * 0.62);
-      g.fillTriangle(sx - sw * 0.42, horizonY - sh * 0.62, sx + sw * 0.42, horizonY - sh * 0.62, sx, horizonY - sh);
-    }
-
-    // Weathered Gothic stone pedestal on left-center stage for the live class rig
-    const pedX = Math.round(width * 0.22);
-    const pedTopY = Math.round(height * 0.73);
-
-    // Warm altar brazier glow behind hero pedestal
-    const candleFlicker = 0.88 + Math.sin(t * 6.5) * 0.12;
-    g.fillStyle(0xd4a24c, 0.08 * candleFlicker);
-    g.fillCircle(pedX, pedTopY - 68, 120);
-    g.fillStyle(0xffa64d, 0.05 * candleFlicker);
-    g.fillCircle(pedX, pedTopY - 46, 72);
-
-    // Stepped ashlar stone plinth
-    g.fillStyle(0x1b1a23, 1);
-    g.fillRect(pedX - 118, pedTopY, 236, 18);
-    g.fillStyle(0x131219, 1);
-    g.fillRect(pedX - 140, pedTopY + 18, 280, 30);
-    g.lineStyle(1.5, 0xb89352, 0.72);
-    g.lineBetween(pedX - 118, pedTopY, pedX + 118, pedTopY);
-    g.lineStyle(1, 0x7c6134, 0.5);
-    g.strokeRect(pedX - 118, pedTopY, 236, 18);
-
-    // Drifting golden cathedral embers
-    for (const ember of this.embers) {
-      const twinkle = 0.65 + 0.35 * Math.sin(t * 4.5 + ember.phase);
-      g.fillStyle(GOTHIC_PALETTE.radiantGold, ember.alpha * twinkle);
-      g.fillCircle(ember.x, ember.y, ember.radius);
-    }
-  }
-
-  private drawCharacterPreview(width: number, height: number, t: number): void {
-    const g = this.rigGfx;
-    if (!g) return;
-    g.clear();
-
-    const selected = this.getSelectedClass();
-    const pedX = Math.round(width * 0.22);
-    const pedTopY = Math.round(height * 0.73);
-
-    // Soft grounded shadow ellipse on the stone plinth
-    g.fillStyle(0x050508, 0.72);
-    g.fillEllipse(pedX, pedTopY + 2, 92, 18);
-
-    // Crisp weapon flourish animation right after selecting a class
-    let attackPhase: RigAttackPhase = 'none';
-    let attackProgress = 0;
-    if (this.showcaseRemainingSec > 0) {
-      const elapsed = 0.45 - this.showcaseRemainingSec;
-      if (elapsed < 0.14) {
-        attackPhase = 'startup';
-        attackProgress = elapsed / 0.14;
-      } else if (elapsed < 0.26) {
-        attackPhase = 'active';
-        attackProgress = (elapsed - 0.14) / 0.12;
-      } else {
-        attackPhase = 'recovery';
-        attackProgress = (elapsed - 0.26) / 0.19;
-      }
-    }
-
-    drawGothicCharacterRig(g, {
-      x: pedX,
-      y: pedTopY,
-      classId: selected.id,
-      facing: 1,
-      timeSec: t,
-      vx: 0,
-      vy: 0,
-      onGround: true,
-      attackPhase,
-      attackKind: 'heavy',
-      attackProgress,
-      anchor: 'bottom',
-      scale: 2.05,
-    });
+    const pedX = Math.round(width * 0.21);
+    const pedTopY = Math.round(height * 0.805);
+    this.previewSprite?.setPosition(pedX, pedTopY);
+    this.previewHalo?.setPosition(pedX, pedTopY - 84);
   }
 
   private mountOverlay(): void {
@@ -410,9 +311,14 @@ export class TitleClassSelectScene extends Phaser.Scene {
             <h1 class="ag-title-heading">잔광 — 천궁의 울타리</h1>
             <div class="ag-title-sub">AFTERGLOW : GILDED ENCLOSURE</div>
           </div>
-          <button type="button" class="ag-title-lab-btn" data-testid="btn-combat-lab">
-            전투 실험실 (Combat Lab)
-          </button>
+          <div class="ag-title-topbar-actions">
+            <button type="button" class="ag-title-lab-btn" data-testid="btn-title-settings" data-gp-key="title-settings">
+              설정 / 조작
+            </button>
+            <button type="button" class="ag-title-lab-btn" data-testid="btn-combat-lab" data-gp-key="title-lab">
+              전투 실험실 (Combat Lab)
+            </button>
+          </div>
         </header>
 
         <div class="ag-title-main">
@@ -477,6 +383,7 @@ export class TitleClassSelectScene extends Phaser.Scene {
         btn.setAttribute('role', 'radio');
         btn.dataset.classId = cls.id;
         btn.dataset.testid = `class-card-${cls.id}`;
+        btn.dataset.gpKey = `class:${cls.id}`;
 
         btn.innerHTML = `
           <div class="ag-title-class-emblem">${getClassEmblemSvg(cls.id)}</div>
@@ -498,8 +405,7 @@ export class TitleClassSelectScene extends Phaser.Scene {
       });
     }
 
-    const startBtn = root.querySelector<HTMLButtonElement>('[data-testid="btn-start-journey"]');
-    startBtn?.addEventListener('click', () => {
+    root.querySelector<HTMLButtonElement>('[data-testid="btn-start-journey"]')?.addEventListener('click', () => {
       this.startNewJourney();
     });
 
@@ -507,12 +413,51 @@ export class TitleClassSelectScene extends Phaser.Scene {
       this.continueJourney();
     });
 
-    const labBtn = root.querySelector<HTMLButtonElement>('[data-testid="btn-combat-lab"]');
-    labBtn?.addEventListener('click', () => {
+    root.querySelector<HTMLButtonElement>('[data-testid="btn-combat-lab"]')?.addEventListener('click', () => {
       this.openCombatLab();
     });
 
+    root.querySelector<HTMLButtonElement>('[data-testid="btn-title-settings"]')?.addEventListener('click', () => {
+      this.openSettings();
+    });
+
     this.syncContinueButton();
+  }
+
+  private openSettings(): void {
+    if (!this.settingsModal) return;
+    this.audio?.unlock();
+    this.audio?.playUiConfirm();
+    this.settingsModal.open({
+      bindings: this.bindingsRepo.load(),
+      masterVolume: this.audio?.getMasterVolume() ?? 0.68,
+      muted: this.audio?.isMuted() ?? false,
+      reduceShake: this.reduceShake,
+      onRebind: (action, source) => {
+        const next = rebindAction(this.bindingsRepo.load(), action, source);
+        this.bindingsRepo.save(next);
+        this.audio?.playUiConfirm();
+        return next;
+      },
+      onResetBindings: () => {
+        const next = this.bindingsRepo.resetToDefaults();
+        this.audio?.playUiConfirm();
+        return next;
+      },
+      onVolumeChange: (vol) => {
+        this.audio?.setMasterVolume(vol);
+      },
+      onToggleMute: () => {
+        return this.audio?.toggleMute() ?? false;
+      },
+      onToggleReduceShake: (reduce) => {
+        this.reduceShake = reduce;
+        saveReduceShake(reduce);
+      },
+      onClose: () => {
+        this.audio?.playUiHover();
+      },
+    });
   }
 
   private syncContinueButton(): void {
@@ -540,22 +485,65 @@ export class TitleClassSelectScene extends Phaser.Scene {
   private selectClassByIndex(index: number): void {
     const normalized = ((index % CLASSES.length) + CLASSES.length) % CLASSES.length;
     if (normalized === this.selectedIndex) {
-      this.showcaseRemainingSec = 0.45;
+      this.playPreviewFlourish(this.getSelectedClass().id);
       return;
     }
     this.selectedIndex = normalized;
-    this.showcaseRemainingSec = 0.45;
     this.audio?.unlock();
     this.audio?.playSlash(
       this.getSelectedClass().id === 'leaden_penitent' ? 'heavy' : 'light',
     );
-    this.renderSelectedClass();
+    this.renderSelectedClass(true);
   }
 
-  private renderSelectedClass(): void {
+  private playPreviewFlourish(classId: string): void {
+    if (!this.previewSprite) return;
+    const idleKey = getPlayerAnimKey(classId, 'idle');
+    this.previewSprite.removeAllListeners(Phaser.Animations.Events.ANIMATION_COMPLETE);
+    if (this.anims.exists(idleKey)) {
+      this.previewSprite.play(idleKey, true);
+    }
+    this.tweens.killTweensOf(this.previewSprite);
+    this.previewSprite.setScale(2.04).setAlpha(0.82);
+    this.tweens.add({
+      targets: this.previewSprite,
+      scale: 2.15,
+      alpha: 1,
+      duration: 210,
+      ease: 'Cubic.easeOut',
+    });
+    if (this.previewHalo) {
+      this.tweens.killTweensOf(this.previewHalo);
+      this.previewHalo.setAlpha(0.42).setScale(1.04);
+      this.tweens.add({
+        targets: this.previewHalo,
+        alpha: 0.24,
+        scale: 0.92,
+        duration: 360,
+        ease: 'Quad.easeOut',
+      });
+    }
+  }
+
+  private renderSelectedClass(flourish = true): void {
     const selected = this.getSelectedClass();
     const weapon = WEAPON_MAP.get(selected.startingWeaponId);
     const rite = RITE_MAP.get(selected.startingRiteId);
+
+    if (this.previewSprite) {
+      const texKey = getPlayerTextureKey(selected.id);
+      if (this.textures.exists(texKey)) {
+        this.previewSprite.setTexture(texKey);
+        if (flourish) {
+          this.playPreviewFlourish(selected.id);
+        } else {
+          const idleKey = getPlayerAnimKey(selected.id, 'idle');
+          if (this.anims.exists(idleKey)) {
+            this.previewSprite.play(idleKey, true);
+          }
+        }
+      }
+    }
 
     this.classButtons.forEach((btn, idx) => {
       const active = idx === this.selectedIndex;
@@ -646,7 +634,7 @@ export class TitleClassSelectScene extends Phaser.Scene {
 
   private bindKeyboardControls(): void {
     this.boundKeyDown = (ev: KeyboardEvent): void => {
-      if (this.hasTransitioned) return;
+      if (this.hasTransitioned || this.settingsModal?.isOpen()) return;
       if (ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement) return;
 
       if (ev.key === 'ArrowLeft' || ev.key === 'a' || ev.key === 'A') {
@@ -676,6 +664,80 @@ export class TitleClassSelectScene extends Phaser.Scene {
     };
 
     window.addEventListener('keydown', this.boundKeyDown);
+  }
+
+  private bindGamepadNavigation(): void {
+    if (!this.overlayRoot) return;
+    this.gamepadNav?.destroy();
+    const root = this.overlayRoot;
+
+    this.gamepadNav = new GamepadUiNav({
+      rootEl: root,
+      isActive: () =>
+        !this.hasTransitioned && !this.settingsModal?.isOpen() && Boolean(this.overlayRoot),
+      getFocusables: () => {
+        const startBtn = root.querySelector<HTMLButtonElement>('[data-testid="btn-start-journey"]');
+        const contBtn = root.querySelector<HTMLButtonElement>('[data-testid="btn-continue-journey"]');
+        const settingsBtn = root.querySelector<HTMLButtonElement>('[data-testid="btn-title-settings"]');
+        const labBtn = root.querySelector<HTMLButtonElement>('[data-testid="btn-combat-lab"]');
+        const list: HTMLElement[] = [...this.classButtons];
+        if (startBtn) list.push(startBtn);
+        if (contBtn && !contBtn.disabled) list.push(contBtn);
+        if (settingsBtn) list.push(settingsBtn);
+        if (labBtn) list.push(labBtn);
+        return list;
+      },
+      onFocusChanged: (el) => {
+        if (!el) return;
+        this.audio?.unlock();
+        const classId = el.dataset.classId;
+        if (classId) {
+          const idx = CLASSES.findIndex((c) => c.id === classId);
+          if (idx >= 0 && idx !== this.selectedIndex) {
+            this.selectClassByIndex(idx);
+          }
+        }
+      },
+      onConfirm: (el) => {
+        this.audio?.unlock();
+        const testId = el?.dataset.testid;
+        if (testId === 'btn-continue-journey' && this.existingSave) {
+          this.continueJourney();
+          return true;
+        }
+        if (testId === 'btn-title-settings') {
+          this.openSettings();
+          return true;
+        }
+        if (testId === 'btn-combat-lab') {
+          this.openCombatLab();
+          return true;
+        }
+        this.startNewJourney();
+        return true;
+      },
+      onStart: (el) => {
+        this.audio?.unlock();
+        if (el?.dataset.testid === 'btn-continue-journey' && this.existingSave) {
+          this.continueJourney();
+          return true;
+        }
+        this.startNewJourney();
+        return true;
+      },
+      onAltX: () => {
+        this.audio?.unlock();
+        this.openSettings();
+        return true;
+      },
+      onAltY: () => {
+        this.audio?.unlock();
+        this.openCombatLab();
+        return true;
+      },
+      onHoverAudio: () => this.audio?.playUiHover(),
+      onConfirmAudio: () => this.audio?.playUiConfirm(),
+    });
   }
 
   private startNewJourney(): void {
@@ -739,24 +801,40 @@ export class TitleClassSelectScene extends Phaser.Scene {
   private openCombatLab(): void {
     if (this.hasTransitioned) return;
     this.hasTransitioned = true;
+    this.audio?.unlock();
+    this.audio?.playUiConfirm();
     this.scene.start(COMBAT_LAB_SCENE_KEY);
   }
 
   private cleanupScene(): void {
+    this.gamepadNav?.destroy();
+    this.gamepadNav = null;
     if (this.boundKeyDown) {
       window.removeEventListener('keydown', this.boundKeyDown);
       this.boundKeyDown = null;
+    }
+    if (this.boundResize) {
+      this.scale.off(Phaser.Scale.Events.RESIZE, this.boundResize);
+      this.boundResize = null;
     }
     if (this.detachAutoUnlock) {
       this.detachAutoUnlock();
       this.detachAutoUnlock = null;
     }
+    this.settingsModal?.destroy();
+    this.settingsModal = null;
+    this.emberEmitter?.destroy();
+    this.emberEmitter = null;
+    this.previewSprite?.destroy();
+    this.previewSprite = null;
+    this.previewHalo?.destroy();
+    this.previewHalo = null;
+    this.keyArtImage?.destroy();
+    this.keyArtImage = null;
     if (this.overlayRoot) {
       this.overlayRoot.remove();
       this.overlayRoot = null;
     }
     this.classButtons = [];
-    this.backdropGfx = null;
-    this.rigGfx = null;
   }
 }

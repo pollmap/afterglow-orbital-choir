@@ -301,7 +301,9 @@ describe('Dark Souls 1 Vertical Interconnected World Graph Validator', () => {
     expect(report.errors).toEqual([]);
     expect(report.valid).toBe(true);
     expect(report.sequenceBreakDetected).toBe(false);
-    expect(report.reachableCount).toBe(worldGraph.rooms.length);
+    expect(report.reachableCount).toBe(17);
+    expect(report.campaignActiveCount).toBe(17);
+    expect(report.bossArenaCount).toBe(5);
     expect(report.shortcutEdgeCount).toBe(4);
     expect(report.cycleCount).toBeGreaterThanOrEqual(4);
     expect(report.optionalPocketCount).toBeGreaterThanOrEqual(3);

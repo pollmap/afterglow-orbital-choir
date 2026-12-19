@@ -6304,6 +6304,44 @@
               "value": true
             }
           ]
+        },
+        {
+          "height": 48,
+          "id": 7,
+          "name": "rite_rite_sunburst_cleave",
+          "rotation": 0,
+          "type": "rite_pickup",
+          "visible": true,
+          "width": 48,
+          "x": 1156,
+          "y": 560,
+          "properties": [
+            {
+              "name": "riteId",
+              "type": "string",
+              "value": "rite_sunburst_cleave"
+            },
+            {
+              "name": "itemId",
+              "type": "string",
+              "value": "rite_sunburst_cleave"
+            },
+            {
+              "name": "mythName",
+              "type": "string",
+              "value": "치천사의 심판 파쇄"
+            },
+            {
+              "name": "techName",
+              "type": "string",
+              "value": "역위상 공명 폭발파 (Seraphic Shatter)"
+            },
+            {
+              "name": "labelKo",
+              "type": "string",
+              "value": "성술: 치천사의 심판 파쇄"
+            }
+          ]
         }
       ],
       "opacity": 1,
@@ -6314,7 +6352,7 @@
     }
   ],
   "nextlayerid": 7,
-  "nextobjectid": 7,
+  "nextobjectid": 8,
   "orientation": "orthogonal",
   "properties": [
     {
@@ -6333,6 +6371,11 @@
       "value": "OUTER_CAUSEWAY"
     },
     {
+      "name": "tilesetZone",
+      "type": "string",
+      "value": "OUTER_CAUSEWAY"
+    },
+    {
       "name": "elevation",
       "type": "int",
       "value": 2
@@ -6341,6 +6384,11 @@
       "name": "role",
       "type": "string",
       "value": "boss_arena"
+    },
+    {
+      "name": "bossId",
+      "type": "string",
+      "value": "auriel_warden_04"
     },
     {
       "name": "indoor",

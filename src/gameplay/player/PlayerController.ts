@@ -1,10 +1,20 @@
 import Phaser from 'phaser';
 import {
-  getAttackPhase,
   getTotalAttackFrames,
   isHitboxActive,
   type AttackWindow,
 } from '../../domain/combat/AttackTimeline';
+import {
+  advanceCombo,
+  computeChargedHeavyMultiplier,
+  createComboState,
+  MAX_HEAVY_CHARGE_FRAMES,
+  PLUNGE_SPEC,
+  resetCombo,
+  tickComboWindow,
+  type ChargedHeavyMultipliers,
+  type ComboState,
+} from '../../domain/combat/ComboSystem';
 import {
   resolveEnemyHit,
   type CombatModifiers,
@@ -33,11 +43,20 @@ import {
 } from '../../domain/combat/StaminaSystem';
 import { type VeilState } from '../../domain/combat/VeilBreakSystem';
 import {
-  drawGothicCharacterRig,
-  type GothicVfxManager,
-  type RigAttackPhase,
-} from '../vfx/GothicVfx';
+  computeDerivedStats,
+  createInitialLevelStats,
+  sanitizeLevelStats,
+  type PlayerLevelStats,
+} from '../../domain/progression/LevelingSystem';
+import { type InputFrameSnapshot } from '../../infrastructure/input/InputManager';
 import { type GothicAudioEngine } from '../../infrastructure/audio/GothicAudioEngine';
+import { type GothicVfxManager } from '../vfx/GothicVfx';
+import {
+  getPlayerAnimKey,
+  getPlayerTextureKey,
+  VFX_SHEET_ASSETS,
+} from '../vfx/GothicTileIndices';
+import { applyPhaser4LightingSafe } from '../vfx/ParallaxLighting';
 import classesData from '../../data/progression/starting-classes.json';
 import weaponsData from '../../data/combat/weapons-and-rites.json';
 import worldGraphData from '../../data/world/world-graph.json';
@@ -98,6 +117,23 @@ export interface ActiveMeleeHitbox {
   readonly facing: 1 | -1;
   readonly appliesVeilBonus: boolean;
   readonly critMarkBonus: boolean;
+  readonly damageMultiplier: number;
+  readonly postureMultiplier: number;
+  readonly veilMultiplier: number;
+}
+
+export interface PendingPlungeImpact {
+  readonly swingId: number;
+  readonly x: number;
+  readonly y: number;
+  readonly radiusPx: number;
+  readonly spec: WeaponAttackData;
+  readonly facing: 1 | -1;
+  readonly appliesVeilBonus: boolean;
+  readonly critMarkBonus: boolean;
+  readonly damageMultiplier: number;
+  readonly postureMultiplier: number;
+  readonly veilMultiplier: number;
 }
 
 export interface PendingRitePayload {
@@ -121,6 +157,7 @@ export interface PlayerProjectile {
   remainingDistance: number;
   readonly facing: 1 | -1;
   active: boolean;
+  sprite?: Phaser.GameObjects.Sprite | null;
 }
 
 export interface PlayerSnapshot {
@@ -159,6 +196,11 @@ export interface PlayerSnapshot {
   readonly poiseBuffTicks: number;
   readonly guardCounterFrames: number;
   readonly radiationResist: number;
+  readonly comboStep: number;
+  readonly lastAttackKind: PlayerAttackKind;
+  readonly isChargingHeavy: boolean;
+  readonly heavyChargeRatio: number;
+  readonly isPlunging: boolean;
   readonly lastAction: string;
 }
 
@@ -170,9 +212,16 @@ export interface PlayerControllerOptions {
   readonly vfx?: GothicVfxManager;
   readonly audio?: GothicAudioEngine;
   readonly modifiers?: CombatModifiers;
+  readonly levelStats?: PlayerLevelStats;
   readonly depth?: number;
   readonly onDeath?: () => void;
   readonly onForbiddenRiteCast?: (skyHeatDelta: number) => void;
+}
+
+export interface FrameInputContext {
+  readonly hasPlungeClearance?: boolean;
+  readonly canRiposte?: boolean;
+  readonly onConsumeLmbPlunge?: () => void;
 }
 
 interface RiteCastProgress {
@@ -192,10 +241,13 @@ const PLATFORM_METRICS = worldGraphData.platformingMetrics;
 
 const PLAYER_BODY_W = 28;
 const PLAYER_BODY_H = 52;
+const PLAYER_SPRITE_SIZE = 96;
+const PLAYER_ORIGIN_Y = 0.92;
 const WALK_MAX_SPEED = 265;
 const WALK_ACCEL = 2050;
 const WALK_DRAG = 1500;
 const GUARD_SPEED_SCALE = 0.45;
+const CHARGE_SPEED_SCALE = 0.28;
 const DODGE_SPEED = 470;
 const DODGE_MAX_SPEED = 520;
 const DODGE_BASE_INVULN_TICKS = 10;
@@ -208,13 +260,14 @@ const MAX_HEAL_CHARGES = 3;
 const FLASK_HEAL_AMOUNT = 38;
 const HURT_INVULN_TICKS = 32;
 const HITSTUN_TICKS = 14;
-const PROJECTILE_SPEED_PX_PER_TICK = 13; // 780 px/s @ 60Hz
+const PLUNGE_VELOCITY_Y = 820;
+const PLUNGE_MAX_TICKS = 120;
+const PLUNGE_RECOVERY_TICKS = 20;
+const PROJECTILE_SPEED_PX_PER_TICK = 13;
 
 export class PlayerController {
   public readonly sprite: Phaser.Physics.Arcade.Sprite;
   private readonly scene: Phaser.Scene;
-  private readonly rigGraphics: Phaser.GameObjects.Graphics;
-  private readonly projectileGraphics: Phaser.GameObjects.Graphics;
   private readonly vfx?: GothicVfxManager;
   private readonly audio?: GothicAudioEngine;
   private readonly onDeathCallback?: () => void;
@@ -224,6 +277,11 @@ export class PlayerController {
   private activeWeapon: WeaponData = WEAPONS[0]!;
   private activeRite: RiteData = RITES[0]!;
   private modifiers: CombatModifiers = {};
+  private levelStats: PlayerLevelStats = createInitialLevelStats();
+  private mightMultiplier = 1.0;
+  private ritePowerMultiplier = 1.0;
+  private baseStaminaMax = CLASSES[0]!.baseStamina;
+  private baseInterferenceMax = CLASSES[0]!.baseMaxInterference;
 
   private hp = CLASSES[0]!.baseHp;
   private maxHp = CLASSES[0]!.baseHp;
@@ -233,21 +291,6 @@ export class PlayerController {
 
   private readonly inputBuffer = new InputBuffer(PLATFORM_METRICS.jumpBufferFrames);
   private ladderZones: readonly Phaser.Geom.Rectangle[] = [];
-
-  // Keyboard bindings (optional, attached via bindKeyboard)
-  private cursors?: Phaser.Types.Input.Keyboard.CursorKeys;
-  private keyA?: Phaser.Input.Keyboard.Key;
-  private keyD?: Phaser.Input.Keyboard.Key;
-  private keyW?: Phaser.Input.Keyboard.Key;
-  private keyS?: Phaser.Input.Keyboard.Key;
-  private keyJ?: Phaser.Input.Keyboard.Key;
-  private keyK?: Phaser.Input.Keyboard.Key;
-  private keyL?: Phaser.Input.Keyboard.Key;
-  private keyG?: Phaser.Input.Keyboard.Key;
-  private keyQ?: Phaser.Input.Keyboard.Key;
-  private keyR?: Phaser.Input.Keyboard.Key;
-  private keySpace?: Phaser.Input.Keyboard.Key;
-  private keyShift?: Phaser.Input.Keyboard.Key;
 
   private holdLeft = false;
   private holdRight = false;
@@ -274,6 +317,23 @@ export class PlayerController {
   private deflectCooldownTicks = 0;
   private isGuarding = false;
 
+  private comboState: ComboState = createComboState();
+  private activeComboStep: 0 | 1 | 2 = 0;
+  private activeDamageMultiplier = 1.0;
+  private activePostureMultiplier = 1.0;
+  private activeVeilMultiplier = 1.0;
+
+  private isChargingHeavy = false;
+  private heavyChargeFrames = 0;
+  private pendingHeavyMultipliers: ChargedHeavyMultipliers | null = null;
+
+  private isPlunging = false;
+  private plungeTicks = 0;
+  private plungeRecoveryTicks = 0;
+  private pendingPlungeImpacts: PendingPlungeImpact[] = [];
+
+  private ripostePending = false;
+  private canRiposteInContext = false;
   private attackFrame = -1;
   private attackKind: PlayerAttackKind = 'light';
   private currentAttack: WeaponAttackData = WEAPONS[0]!.lightAttack;
@@ -283,12 +343,15 @@ export class PlayerController {
   private riteCooldownTicks = 0;
   private poiseBuffTicks = 0;
   private veilStepCritMarkTicks = 0;
+  private healAnimTicks = 0;
 
   private hurtFlashTicks = 0;
   private hurtInvulnTicks = 0;
   private hitstunTicks = 0;
+  private footstepTickCounter = 0;
   private dead = false;
   private lastAction = 'idle';
+  private currentAnimKey = '';
 
   private pendingRitePayloads: PendingRitePayload[] = [];
   private projectiles: PlayerProjectile[] = [];
@@ -304,29 +367,32 @@ export class PlayerController {
     this.onDeathCallback = options.onDeath;
     this.onForbiddenRiteCallback = options.onForbiddenRiteCast;
     this.modifiers = options.modifiers ?? {};
-
-    if (!scene.textures.exists('__player_hitbox__')) {
-      const g = scene.make.graphics({ x: 0, y: 0 }, false);
-      g.fillStyle(0xffffff, 1).fillRect(0, 0, PLAYER_BODY_W, PLAYER_BODY_H);
-      g.generateTexture('__player_hitbox__', PLAYER_BODY_W, PLAYER_BODY_H);
-      g.destroy();
+    if (options.levelStats) {
+      this.levelStats = sanitizeLevelStats(options.levelStats);
     }
 
-    this.sprite = scene.physics.add.sprite(options.x, options.y, '__player_hitbox__');
-    this.sprite.setVisible(false);
+    const initialClassId = options.classId ?? CLASSES[0]!.id;
+    const textureKey = getPlayerTextureKey(initialClassId);
+    const fallbackTex = scene.textures.exists(textureKey) ? textureKey : '__missing__';
+
+    this.sprite = scene.physics.add.sprite(options.x, options.y, fallbackTex);
+    this.sprite.setOrigin(0.5, PLAYER_ORIGIN_Y);
+    this.sprite.setDepth(options.depth ?? 25);
     this.sprite.setCollideWorldBounds(true);
     this.sprite.setDragX(WALK_DRAG);
     this.sprite.setMaxVelocity(WALK_MAX_SPEED, 960);
 
     const body = this.getBody();
     body.setSize(PLAYER_BODY_W, PLAYER_BODY_H);
-    body.setGravityY(0); // Uses world gravity (1250 px/s^2)
+    body.setOffset(
+      (PLAYER_SPRITE_SIZE - PLAYER_BODY_W) * 0.5,
+      PLAYER_SPRITE_SIZE * PLAYER_ORIGIN_Y - PLAYER_BODY_H,
+    );
+    body.setGravityY(0);
 
-    const depth = options.depth ?? 25;
-    this.rigGraphics = scene.add.graphics().setDepth(depth);
-    this.projectileGraphics = scene.add.graphics().setDepth(depth + 4);
+    applyPhaser4LightingSafe(scene, this.sprite, true);
 
-    this.switchClass(options.classId ?? CLASSES[0]!.id);
+    this.switchClass(initialClassId);
     if (options.hp !== undefined && Number.isFinite(options.hp) && options.hp > 0) {
       this.hp = Math.min(this.maxHp, Math.round(options.hp));
     }
@@ -340,31 +406,6 @@ export class PlayerController {
     return body;
   }
 
-  public bindKeyboard(): void {
-    const kb = this.scene.input.keyboard;
-    if (!kb) return;
-    kb.addCapture([
-      Phaser.Input.Keyboard.KeyCodes.SPACE,
-      Phaser.Input.Keyboard.KeyCodes.UP,
-      Phaser.Input.Keyboard.KeyCodes.DOWN,
-      Phaser.Input.Keyboard.KeyCodes.LEFT,
-      Phaser.Input.Keyboard.KeyCodes.RIGHT,
-    ]);
-    this.cursors = kb.createCursorKeys();
-    this.keyA = kb.addKey(Phaser.Input.Keyboard.KeyCodes.A);
-    this.keyD = kb.addKey(Phaser.Input.Keyboard.KeyCodes.D);
-    this.keyW = kb.addKey(Phaser.Input.Keyboard.KeyCodes.W);
-    this.keyS = kb.addKey(Phaser.Input.Keyboard.KeyCodes.S);
-    this.keyJ = kb.addKey(Phaser.Input.Keyboard.KeyCodes.J);
-    this.keyK = kb.addKey(Phaser.Input.Keyboard.KeyCodes.K);
-    this.keyL = kb.addKey(Phaser.Input.Keyboard.KeyCodes.L);
-    this.keyG = kb.addKey(Phaser.Input.Keyboard.KeyCodes.G);
-    this.keyQ = kb.addKey(Phaser.Input.Keyboard.KeyCodes.Q);
-    this.keyR = kb.addKey(Phaser.Input.Keyboard.KeyCodes.R);
-    this.keySpace = kb.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
-    this.keyShift = kb.addKey(Phaser.Input.Keyboard.KeyCodes.SHIFT);
-  }
-
   public setInputLocked(locked: boolean): void {
     this.inputLocked = locked;
     if (locked) {
@@ -374,6 +415,10 @@ export class PlayerController {
       this.holdDown = false;
       this.holdGuard = false;
       this.holdDeflectKey = false;
+      this.isChargingHeavy = false;
+      this.heavyChargeFrames = 0;
+      this.ripostePending = false;
+      this.canRiposteInContext = false;
       this.inputBuffer.clear();
       if (!this.destroyed) {
         this.sprite.setAccelerationX(0);
@@ -413,6 +458,18 @@ export class PlayerController {
     return this.interference;
   }
 
+  public getLevelStats(): PlayerLevelStats {
+    return this.levelStats;
+  }
+
+  public getMightMultiplier(): number {
+    return this.mightMultiplier;
+  }
+
+  public getRitePowerMultiplier(): number {
+    return this.ritePowerMultiplier;
+  }
+
   public getHp(): number {
     return this.hp;
   }
@@ -440,7 +497,7 @@ export class PlayerController {
       modifiers.maxInterferenceBonus && Number.isFinite(modifiers.maxInterferenceBonus)
         ? modifiers.maxInterferenceBonus
         : 0;
-    const targetMaxInt = Math.max(10, this.activeClass.baseMaxInterference + bonusMax);
+    const targetMaxInt = Math.max(10, this.baseInterferenceMax + bonusMax);
     if (this.interference.max !== targetMaxInt) {
       this.interference = {
         ...this.interference,
@@ -450,22 +507,109 @@ export class PlayerController {
     }
   }
 
+  /** Equips a weapon live without resetting current HP/stats. */
+  public equipWeapon(weaponId: string): boolean {
+    const found = WEAPONS.find((w) => w.id === weaponId);
+    if (!found) return false;
+    this.activeWeapon = found;
+    if (this.attackFrame < 0) {
+      this.currentAttack = found.lightAttack;
+    }
+    this.comboState = resetCombo();
+    this.lastAction = `equip_weapon:${found.id}`;
+    return true;
+  }
+
+  /** Equips a Rite/Miracle live without resetting cooldown state unless needed. */
+  public equipRite(riteId: string): boolean {
+    const found = RITES.find((r) => r.id === riteId);
+    if (!found) return false;
+    this.activeRite = found;
+    this.lastAction = `equip_rite:${found.id}`;
+    return true;
+  }
+
+  /** Applies derived level attributes (`vigor`, `endurance`, `might`, `resonance`). */
+  public applyLevelStats(stats: PlayerLevelStats): void {
+    const sanitized = sanitizeLevelStats(stats);
+    this.levelStats = sanitized;
+    const derived = computeDerivedStats(
+      {
+        baseHp: this.activeClass.baseHp,
+        baseStamina: this.activeClass.baseStamina,
+        baseMaxInterference: this.activeClass.baseMaxInterference,
+      },
+      sanitized,
+    );
+
+    const prevMaxHp = this.maxHp;
+    this.maxHp = derived.maxHp;
+    if (this.maxHp > prevMaxHp) {
+      this.hp = Math.min(this.maxHp, this.hp + (this.maxHp - prevMaxHp));
+    } else {
+      this.hp = Math.min(this.maxHp, this.hp);
+    }
+
+    this.baseStaminaMax = derived.maxStamina;
+    this.stamina = {
+      ...this.stamina,
+      max: derived.maxStamina,
+      current: Math.min(derived.maxStamina, this.stamina.current),
+    };
+
+    this.baseInterferenceMax = derived.maxInterference;
+    const bonusMax =
+      this.modifiers.maxInterferenceBonus && Number.isFinite(this.modifiers.maxInterferenceBonus)
+        ? this.modifiers.maxInterferenceBonus
+        : 0;
+    const targetMaxInt = Math.max(10, this.baseInterferenceMax + bonusMax);
+    this.interference = {
+      ...this.interference,
+      max: targetMaxInt,
+      current: Math.min(targetMaxInt, this.interference.current),
+    };
+
+    this.mightMultiplier = derived.mightMultiplier;
+    this.ritePowerMultiplier = derived.ritePowerMultiplier;
+  }
+
   public switchClass(classId: string): void {
     const chosen = CLASSES.find((c) => c.id === classId) ?? CLASSES[0]!;
     this.activeClass = chosen;
     this.activeWeapon = WEAPONS.find((w) => w.id === chosen.startingWeaponId) ?? WEAPONS[0]!;
     this.activeRite = RITES.find((r) => r.id === chosen.startingRiteId) ?? RITES[0]!;
 
+    const texKey = getPlayerTextureKey(chosen.id);
+    if (this.scene.textures.exists(texKey)) {
+      this.sprite.setTexture(texKey);
+      this.currentAnimKey = '';
+    }
+
+    this.baseStaminaMax = chosen.baseStamina;
+    this.baseInterferenceMax = chosen.baseMaxInterference;
+    this.maxHp = chosen.baseHp;
+    this.hp = chosen.baseHp;
+    this.stamina = createStaminaState(chosen.baseStamina, STAMINA_CONFIG);
     const bonusMax =
       this.modifiers.maxInterferenceBonus && Number.isFinite(this.modifiers.maxInterferenceBonus)
         ? this.modifiers.maxInterferenceBonus
         : 0;
-    this.maxHp = chosen.baseHp;
-    this.hp = chosen.baseHp;
-    this.stamina = createStaminaState(chosen.baseStamina, STAMINA_CONFIG);
     this.interference = createInterferenceState(Math.max(10, chosen.baseMaxInterference + bonusMax));
+
+    // Re-apply accumulated level progression on top of the new class base stats
+    this.applyLevelStats(this.levelStats);
+    this.hp = this.maxHp;
+    this.stamina = createStaminaState(this.baseStaminaMax, STAMINA_CONFIG);
+
     this.currentAttack = this.activeWeapon.lightAttack;
     this.attackFrame = -1;
+    this.comboState = createComboState();
+    this.isChargingHeavy = false;
+    this.heavyChargeFrames = 0;
+    this.ripostePending = false;
+    this.canRiposteInContext = false;
+    this.isPlunging = false;
+    this.plungeRecoveryTicks = 0;
     this.riteCast = null;
     this.riteCooldownTicks = 0;
     this.poiseBuffTicks = 0;
@@ -477,12 +621,12 @@ export class PlayerController {
   public restAtAltar(): void {
     this.hp = this.maxHp;
     this.healCharges = MAX_HEAL_CHARGES;
-    this.stamina = createStaminaState(this.activeClass.baseStamina, STAMINA_CONFIG);
+    this.stamina = createStaminaState(this.baseStaminaMax, STAMINA_CONFIG);
     const bonusMax =
       this.modifiers.maxInterferenceBonus && Number.isFinite(this.modifiers.maxInterferenceBonus)
         ? this.modifiers.maxInterferenceBonus
         : 0;
-    this.interference = createInterferenceState(Math.max(10, this.activeClass.baseMaxInterference + bonusMax));
+    this.interference = createInterferenceState(Math.max(10, this.baseInterferenceMax + bonusMax));
     this.dead = false;
     this.hitstunTicks = 0;
     this.hurtInvulnTicks = 0;
@@ -493,22 +637,28 @@ export class PlayerController {
     this.isDeflecting = false;
     this.deflectRemainingTicks = 0;
     this.deflectCooldownTicks = 0;
+    this.isChargingHeavy = false;
+    this.heavyChargeFrames = 0;
+    this.ripostePending = false;
+    this.canRiposteInContext = false;
+    this.isPlunging = false;
+    this.plungeTicks = 0;
+    this.plungeRecoveryTicks = 0;
     this.riteCast = null;
     this.riteCooldownTicks = 0;
     this.attackFrame = -1;
+    this.comboState = createComboState();
     this.inputBuffer.clear();
     this.sprite.setMaxVelocity(WALK_MAX_SPEED, 960);
     this.sprite.setDragX(WALK_DRAG);
     this.lastAction = 'rest_altar';
   }
 
-  /** Programmatic action buffer helper (for E2E/test harnesses or custom input). */
   public queueAction(action: BufferedCombatAction): void {
     if (this.dead || this.inputLocked) return;
     this.inputBuffer.push(action, this.tickCount);
   }
 
-  /** Programmatic held-state helper for scripted/E2E movement. */
   public setHeldInput(input: {
     left?: boolean;
     right?: boolean;
@@ -525,20 +675,69 @@ export class PlayerController {
     if (input.jump !== undefined) this.holdJump = input.jump;
   }
 
-  /** Polls Phaser keyboard once per render frame in Scene.update(). */
-  public pollKeyboard(): void {
-    if (this.destroyed || this.dead || this.inputLocked || !this.cursors) return;
+  private hasFallbackPlungeClearance(body: Phaser.Physics.Arcade.Body): boolean {
+    if (body.blocked.down || this.isClimbing) return false;
+    const worldBottom = this.scene.physics.world.bounds.bottom;
+    return worldBottom - body.bottom >= 32;
+  }
 
-    this.holdLeft = Boolean(this.keyA?.isDown || this.cursors.left.isDown);
-    this.holdRight = Boolean(this.keyD?.isDown || this.cursors.right.isDown);
-    this.holdUp = Boolean(this.keyW?.isDown || this.cursors.up.isDown);
-    this.holdDown = Boolean(this.keyS?.isDown || this.cursors.down.isDown);
-    this.holdJump = Boolean(this.keySpace?.isDown);
-    this.holdGuard = Boolean(this.keyG?.isDown);
-    this.holdDeflectKey = Boolean(this.keyL?.isDown);
+  private startHeavyCharge(): void {
+    if (
+      this.dead ||
+      this.inputLocked ||
+      this.isClimbing ||
+      this.isDodging ||
+      this.isPlunging ||
+      this.attackFrame >= 0 ||
+      this.riteCast !== null ||
+      this.interference.isOverloaded ||
+      this.hitstunTicks > 0 ||
+      this.isChargingHeavy
+    ) {
+      return;
+    }
+    const stamMult = this.modifiers.staminaCostMultiplier ?? 1.0;
+    if (!canAffordStamina(this.stamina, this.activeWeapon.heavyAttack.staminaCost, stamMult)) {
+      return;
+    }
+    this.isChargingHeavy = true;
+    this.heavyChargeFrames = 0;
+    this.audio?.playHeavyCharge();
+    this.lastAction = 'heavy_charge';
+  }
 
-    if (this.keySpace && Phaser.Input.Keyboard.JustDown(this.keySpace)) {
-      if (this.holdDown && this.getBody().blocked.down && !this.isClimbing) {
+  private releaseHeavyCharge(): void {
+    if (!this.isChargingHeavy) return;
+    this.pendingHeavyMultipliers = computeChargedHeavyMultiplier(
+      this.heavyChargeFrames,
+      MAX_HEAVY_CHARGE_FRAMES,
+    );
+    this.isChargingHeavy = false;
+    this.heavyChargeFrames = 0;
+    this.inputBuffer.push('heavy_attack', this.tickCount);
+  }
+
+  /**
+   * Consumes unified `InputManager` frame snapshot (`WASD`, `Space`, `Shift`,
+   * `Mouse0` tap/hold, `KeyF`, `KeyC`/`Mouse1`, `Mouse2`/`KeyV`, `KeyQ`, `KeyR`).
+   */
+  public applyFrameInput(frame: InputFrameSnapshot, context: FrameInputContext = {}): void {
+    if (this.destroyed || this.dead || this.inputLocked) return;
+
+    this.holdLeft = frame.moveX < -0.25 || frame.held.move_left;
+    this.holdRight = frame.moveX > 0.25 || frame.held.move_right;
+    this.holdUp = frame.moveY < -0.35 || frame.held.move_up;
+    this.holdDown = frame.moveY > 0.35 || frame.held.move_down;
+    this.holdJump = frame.held.jump;
+    this.holdGuard = frame.held.guard_parry;
+    this.holdDeflectKey = frame.held.guard_parry;
+    this.canRiposteInContext = Boolean(context.canRiposte);
+
+    const body = this.getBody();
+    const onGround = body.blocked.down;
+
+    if (frame.justPressed.jump) {
+      if (this.holdDown && onGround && !this.isClimbing) {
         this.dropThroughTicks = DROP_THROUGH_TICKS;
         this.sprite.setY(this.sprite.y + 4);
         this.lastAction = 'drop_through';
@@ -546,22 +745,59 @@ export class PlayerController {
         this.inputBuffer.push('jump', this.tickCount);
       }
     }
-    if (this.keyJ && Phaser.Input.Keyboard.JustDown(this.keyJ)) {
+
+    const canPlunge =
+      !onGround &&
+      !this.isClimbing &&
+      this.holdDown &&
+      (context.hasPlungeClearance ?? this.hasFallbackPlungeClearance(body));
+
+    // Mouse0 / LMB tap vs hold vs plunge
+    if (frame.lmbJustPressed && canPlunge) {
+      context.onConsumeLmbPlunge?.();
+      this.inputBuffer.push('plunge_attack', this.tickCount);
+    } else if (frame.lmbChargeStarted) {
+      this.startHeavyCharge();
+    } else if (frame.lmbTapReleased) {
+      this.ripostePending = Boolean(context.canRiposte);
       this.inputBuffer.push('light_attack', this.tickCount);
+    } else if (frame.lmbChargeReleased) {
+      this.releaseHeavyCharge();
     }
-    if (this.keyK && Phaser.Input.Keyboard.JustDown(this.keyK)) {
-      this.inputBuffer.push('heavy_attack', this.tickCount);
+
+    // Dedicated light key (`KeyF`) / Gamepad light
+    if (frame.justPressed.light_attack) {
+      if (canPlunge) {
+        this.ripostePending = false;
+        this.inputBuffer.push('plunge_attack', this.tickCount);
+      } else {
+        this.ripostePending = Boolean(context.canRiposte);
+        this.inputBuffer.push('light_attack', this.tickCount);
+      }
     }
-    if (this.keyL && Phaser.Input.Keyboard.JustDown(this.keyL)) {
+
+    // Dedicated heavy key (`KeyC` / `Mouse1`) hold-to-charge or tap
+    if (frame.justPressed.heavy_attack) {
+      if (canPlunge) {
+        this.inputBuffer.push('plunge_attack', this.tickCount);
+      } else {
+        this.startHeavyCharge();
+      }
+    }
+    if (frame.justReleased.heavy_attack) {
+      this.releaseHeavyCharge();
+    }
+
+    if (frame.justPressed.guard_parry) {
       this.inputBuffer.push('deflect', this.tickCount);
     }
-    if (this.keyShift && Phaser.Input.Keyboard.JustDown(this.keyShift)) {
+    if (frame.justPressed.dodge) {
       this.inputBuffer.push('dodge', this.tickCount);
     }
-    if (this.keyQ && Phaser.Input.Keyboard.JustDown(this.keyQ)) {
+    if (frame.justPressed.rite) {
       this.inputBuffer.push('rite', this.tickCount);
     }
-    if (this.keyR && Phaser.Input.Keyboard.JustDown(this.keyR)) {
+    if (frame.justPressed.heal) {
       this.useHealFlask();
     }
   }
@@ -570,14 +806,15 @@ export class PlayerController {
     if (this.dead || this.healCharges <= 0 || this.hp >= this.maxHp) return false;
     this.healCharges -= 1;
     this.hp = Math.min(this.maxHp, this.hp + FLASK_HEAL_AMOUNT);
-    this.vfx?.triggerRiteEffect('heal', this.sprite.x, this.sprite.y, this.facing);
+    this.healAnimTicks = 22;
+    this.vfx?.triggerRiteEffect('heal', this.sprite.x, this.sprite.y - 24, this.facing);
     this.audio?.playRite('heal');
     this.lastAction = 'heal_flask';
     return true;
   }
 
   /**
-   * Advances PlayerController by one fixed 60Hz tick (invoked by RoomScene on physics 'worldstep').
+   * Advances PlayerController by one fixed 60Hz tick.
    */
   public stepTick(timeSec: number): void {
     if (this.destroyed) return;
@@ -585,16 +822,20 @@ export class PlayerController {
 
     if (this.dead) {
       this.sprite.setAccelerationX(0);
-      this.drawVisuals(timeSec);
+      this.updateSpritePresentation(timeSec);
       return;
     }
 
-    // 1. Tick resources & status timers
+    // 1. Tick resources & timers
     this.stamina = tickStamina(this.stamina, 60);
     this.interference = tickInterferenceTimers(this.interference);
     if (!this.interference.isOverloaded && this.attackFrame < 0 && !this.riteCast) {
       const decayMult = this.modifiers.decayMultiplier ?? 1.0;
       this.interference = tickPassiveDecay(this.interference, 1 / 60, 4.5, decayMult);
+    }
+
+    if (this.attackFrame < 0 && !this.isPlunging && !this.isChargingHeavy) {
+      this.comboState = tickComboWindow(this.comboState);
     }
 
     if (this.dropThroughTicks > 0) this.dropThroughTicks -= 1;
@@ -603,9 +844,11 @@ export class PlayerController {
     if (this.riteCooldownTicks > 0) this.riteCooldownTicks -= 1;
     if (this.poiseBuffTicks > 0) this.poiseBuffTicks -= 1;
     if (this.veilStepCritMarkTicks > 0) this.veilStepCritMarkTicks -= 1;
+    if (this.healAnimTicks > 0) this.healAnimTicks -= 1;
     if (this.hurtFlashTicks > 0) this.hurtFlashTicks -= 1;
     if (this.hurtInvulnTicks > 0) this.hurtInvulnTicks -= 1;
     if (this.hitstunTicks > 0) this.hitstunTicks -= 1;
+    if (this.plungeRecoveryTicks > 0) this.plungeRecoveryTicks -= 1;
 
     if (this.deflectRemainingTicks > 0) {
       this.deflectRemainingTicks -= 1;
@@ -629,8 +872,33 @@ export class PlayerController {
       this.coyoteTicks -= 1;
     }
 
+    // Handle active Plunge Attack descent & ground impact
+    if (this.isPlunging) {
+      this.plungeTicks += 1;
+      this.sprite.setAccelerationX(0);
+      this.sprite.setVelocityX(0);
+      this.sprite.setVelocityY(PLUNGE_VELOCITY_Y);
+      if (onGround) {
+        this.finishPlungeImpact(body);
+      } else if (this.plungeTicks >= PLUNGE_MAX_TICKS) {
+        this.isPlunging = false;
+        this.plungeTicks = 0;
+        this.lastAction = 'plunge_timeout';
+      }
+    }
+
+    // Advance Heavy Charge counter while held
+    if (this.isChargingHeavy) {
+      if (this.interference.isOverloaded || this.hitstunTicks > 0 || this.isClimbing || this.isDodging) {
+        this.isChargingHeavy = false;
+        this.heavyChargeFrames = 0;
+      } else {
+        this.heavyChargeFrames = Math.min(MAX_HEAVY_CHARGE_FRAMES, this.heavyChargeFrames + 1);
+      }
+    }
+
     // Variable jump height cut when jump key released while ascending
-    if (!this.holdJump && this.prevHoldJump && body.velocity.y < -220 && !this.isClimbing) {
+    if (!this.holdJump && this.prevHoldJump && body.velocity.y < -220 && !this.isClimbing && !this.isPlunging) {
       this.sprite.setVelocityY(body.velocity.y * 0.52);
     }
     this.prevHoldJump = this.holdJump;
@@ -638,29 +906,53 @@ export class PlayerController {
     // 2. Ladder climbing state
     this.stepLadderMovement(body);
 
-    // 3. Hold-Guard state (explicit G key OR holding L past active deflect window)
+    // 3. Hold-Guard state
     const canDefend =
       !this.isDodging &&
       !this.isClimbing &&
+      !this.isPlunging &&
+      !this.isChargingHeavy &&
       !this.interference.isOverloaded &&
       this.hitstunTicks === 0 &&
       this.attackFrame < 0 &&
       !this.riteCast;
     this.isGuarding = canDefend && !this.isDeflecting && (this.holdGuard || this.holdDeflectKey);
 
-    // 4. Horizontal movement kinematics (strictly suspended during dodge/hitstun/climb)
-    if (!this.isDodging && !this.isClimbing) {
-      const canMove = !this.interference.isOverloaded && this.hitstunTicks === 0 && !this.riteCast;
-      const accelScale = this.isGuarding ? GUARD_SPEED_SCALE : this.attackFrame >= 0 ? 0.3 : 1.0;
+    // 4. Horizontal movement kinematics
+    if (!this.isDodging && !this.isClimbing && !this.isPlunging) {
+      const canMove =
+        !this.interference.isOverloaded &&
+        this.hitstunTicks === 0 &&
+        this.plungeRecoveryTicks === 0 &&
+        !this.riteCast;
+      const accelScale = this.isChargingHeavy
+        ? CHARGE_SPEED_SCALE
+        : this.isGuarding
+          ? GUARD_SPEED_SCALE
+          : this.attackFrame >= 0
+            ? 0.25
+            : 1.0;
+
       if (canMove && this.holdLeft) {
         this.sprite.setAccelerationX(-WALK_ACCEL * accelScale);
-        if (this.attackFrame < 0) this.facing = -1;
+        if (this.attackFrame < 0 && !this.isChargingHeavy) this.facing = -1;
       } else if (canMove && this.holdRight) {
         this.sprite.setAccelerationX(WALK_ACCEL * accelScale);
-        if (this.attackFrame < 0) this.facing = 1;
+        if (this.attackFrame < 0 && !this.isChargingHeavy) this.facing = 1;
       } else {
         this.sprite.setAccelerationX(0);
       }
+    }
+
+    // Subtle footstep audio cadence on ground sprint
+    if (onGround && !this.isDodging && !this.isClimbing && Math.abs(body.velocity.x) > 150) {
+      this.footstepTickCounter += 1;
+      if (this.footstepTickCounter >= 18) {
+        this.footstepTickCounter = 0;
+        this.audio?.playFootstep('stone');
+      }
+    } else {
+      this.footstepTickCounter = 12;
     }
 
     // 5. Consume buffered combat / movement actions
@@ -671,20 +963,56 @@ export class PlayerController {
     this.stepRiteCast();
     this.stepProjectiles();
 
-    // 7. Render Gothic character rig & projectiles
-    this.drawVisuals(timeSec);
+    // 7. Render animated sprite & projectiles
+    this.updateSpritePresentation(timeSec);
+  }
+
+  private finishPlungeImpact(body: Phaser.Physics.Arcade.Body): void {
+    this.isPlunging = false;
+    this.plungeTicks = 0;
+    this.plungeRecoveryTicks = PLUNGE_RECOVERY_TICKS;
+    this.swingSequence += 1;
+    this.attackKind = 'plunge';
+    this.comboState = resetCombo();
+
+    const impactX = this.sprite.x;
+    const impactY = body.bottom;
+    this.pendingPlungeImpacts.push({
+      swingId: this.swingSequence,
+      x: impactX,
+      y: impactY,
+      radiusPx: PLUNGE_SPEC.aoeRadiusPx,
+      spec: this.activeWeapon.heavyAttack,
+      facing: this.facing,
+      appliesVeilBonus: true,
+      critMarkBonus: this.veilStepCritMarkTicks > 0,
+      damageMultiplier: PLUNGE_SPEC.dmgMult * this.mightMultiplier,
+      postureMultiplier: PLUNGE_SPEC.postureMult,
+      veilMultiplier: PLUNGE_SPEC.veilMult,
+    });
+
+    this.vfx?.triggerPlungeShockwave(impactX, impactY, PLUNGE_SPEC.aoeRadiusPx);
+    this.audio?.playPlungeImpact();
+    this.lastAction = 'plunge_impact';
   }
 
   private stepLadderMovement(body: Phaser.Physics.Arcade.Body): void {
+    if (this.isPlunging) return;
     const overlappingLadder = this.findOverlappingLadder();
     if (!overlappingLadder) {
       if (this.isClimbing) this.exitLadder();
       return;
     }
 
-    if (!this.isClimbing && !this.isDodging && this.attackFrame < 0 && !this.riteCast && (this.holdUp || this.holdDown)) {
+    if (
+      !this.isClimbing &&
+      !this.isDodging &&
+      !this.isChargingHeavy &&
+      this.attackFrame < 0 &&
+      !this.riteCast &&
+      (this.holdUp || this.holdDown)
+    ) {
       if (this.holdDown && body.blocked.down) {
-        // Only grab ladder going down if ladder extends below current feet
         if (overlappingLadder.bottom > body.bottom + 8) {
           this.enterLadder(overlappingLadder);
         }
@@ -748,7 +1076,20 @@ export class PlayerController {
   }
 
   private stepActionBuffer(): void {
-    if (this.interference.isOverloaded || this.hitstunTicks > 0 || this.riteCast !== null) return;
+    if (this.ripostePending && !this.inputBuffer.peekActions(this.tickCount).includes('light_attack')) {
+      this.ripostePending = false;
+    }
+
+    if (
+      this.interference.isOverloaded ||
+      this.hitstunTicks > 0 ||
+      this.riteCast !== null ||
+      this.isPlunging ||
+      this.plungeRecoveryTicks > 0 ||
+      this.isChargingHeavy
+    ) {
+      return;
+    }
 
     const canAct = this.attackFrame < 0 && !this.isDodging;
     const stamMult = this.modifiers.staminaCostMultiplier ?? 1.0;
@@ -765,7 +1106,11 @@ export class PlayerController {
       }
       if (act === 'deflect') return canAct && !this.isClimbing && this.deflectCooldownTicks === 0;
       if (act === 'rite') return canAct && !this.isClimbing && this.riteCooldownTicks === 0;
+      if (act === 'plunge_attack') {
+        return canAct && !this.isClimbing && !this.getBody().blocked.down;
+      }
       if (act === 'light_attack') {
+        if (this.ripostePending && this.canRiposteInContext) return canAct && !this.isClimbing;
         const spec =
           this.interference.guardCounterWindowFrames > 0
             ? this.activeWeapon.guardCounter
@@ -790,6 +1135,7 @@ export class PlayerController {
       this.coyoteTicks = 0;
       this.lastAction = 'jump';
     } else if (action === 'dodge') {
+      this.ripostePending = false;
       const spent = spendStamina(this.stamina, STAMINA_CONFIG.dodgeCost, { costMultiplier: stamMult });
       if (spent.ok) {
         this.stamina = spent.next;
@@ -801,6 +1147,13 @@ export class PlayerController {
         this.sprite.setDragX(0);
         this.sprite.setAccelerationX(0);
         this.sprite.setVelocityX(this.facing * DODGE_SPEED);
+        this.vfx?.triggerDodgeAfterimage?.(
+          this.sprite.x,
+          this.sprite.y,
+          this.sprite.texture.key,
+          this.sprite.frame?.name,
+          this.facing,
+        );
         this.audio?.playDodge();
         this.lastAction = 'dodge';
       }
@@ -826,25 +1179,92 @@ export class PlayerController {
       } else {
         this.lastAction = pureHealAtFull ? 'rite_blocked_full_hp' : 'rite_no_interference';
       }
+    } else if (action === 'plunge_attack') {
+      this.isPlunging = true;
+      this.plungeTicks = 0;
+      this.attackKind = 'plunge';
+      this.comboState = resetCombo();
+      this.sprite.setVelocity(0, PLUNGE_VELOCITY_Y);
+      this.audio?.playSlash('heavy');
+      this.lastAction = 'attack:plunge';
     } else if (action === 'light_attack' || action === 'heavy_attack') {
+      const body = this.getBody();
+      const canExecuteRiposte = action === 'light_attack' && this.ripostePending && this.canRiposteInContext;
+      this.ripostePending = false;
+      if (canExecuteRiposte) {
+        this.attackKind = 'riposte';
+        this.currentAttack = {
+          ...this.activeWeapon.heavyAttack,
+          startupFrames: 4,
+          activeFrames: 8,
+          recoveryFrames: 16,
+          staminaCost: 0,
+        };
+        this.activeDamageMultiplier = this.mightMultiplier;
+        this.activePostureMultiplier = 1.0;
+        this.activeVeilMultiplier = 1.0;
+        this.comboState = resetCombo();
+        this.attackFrame = 0;
+        this.swingSequence += 1;
+        this.audio?.playSlash('heavy');
+        this.vfx?.triggerSlashArc(
+          this.sprite.x + this.facing * 26,
+          body.center.y - 4,
+          this.facing,
+          'riposte',
+        );
+        this.lastAction = 'attack:riposte';
+        return;
+      }
+
       if (action === 'light_attack' && this.interference.guardCounterWindowFrames > 0) {
         this.attackKind = 'guard_counter';
         this.currentAttack = this.activeWeapon.guardCounter;
         this.interference = consumeGuardCounterWindow(this.interference);
+        this.activeDamageMultiplier = this.mightMultiplier;
+        this.activePostureMultiplier = 1.0;
+        this.activeVeilMultiplier = 1.0;
+        this.comboState = resetCombo();
       } else if (action === 'heavy_attack') {
         this.attackKind = 'heavy';
         this.currentAttack = this.activeWeapon.heavyAttack;
+        const chargeMult = this.pendingHeavyMultipliers;
+        this.activeDamageMultiplier = (chargeMult?.damageMultiplier ?? 1.0) * this.mightMultiplier;
+        this.activePostureMultiplier = chargeMult?.postureMultiplier ?? 1.0;
+        this.activeVeilMultiplier = chargeMult?.veilMultiplier ?? 1.0;
+        this.pendingHeavyMultipliers = null;
+        this.comboState = resetCombo();
       } else {
         this.attackKind = 'light';
         this.currentAttack = this.activeWeapon.lightAttack;
+        const advanced = advanceCombo(this.comboState);
+        this.activeComboStep = advanced.currentStep;
+        this.activeDamageMultiplier = advanced.multipliers.damageMultiplier * this.mightMultiplier;
+        this.activePostureMultiplier = advanced.multipliers.postureMultiplier;
+        this.activeVeilMultiplier = advanced.multipliers.veilMultiplier;
+        this.comboState = advanced.next;
       }
+
       const spent = spendStamina(this.stamina, this.currentAttack.staminaCost, { costMultiplier: stamMult });
       if (spent.ok) {
         this.stamina = spent.next;
         this.attackFrame = 0;
         this.swingSequence += 1;
-        this.audio?.playSlash(this.attackKind === 'light' ? 'light' : 'heavy');
-        this.lastAction = `attack:${this.attackKind}`;
+        if (this.attackKind === 'light') {
+          this.audio?.playComboSlash((this.activeComboStep + 1) as 1 | 2 | 3, 'light');
+        } else {
+          this.audio?.playSlash('heavy');
+        }
+        this.vfx?.triggerSlashArc(
+          this.sprite.x + this.facing * 26,
+          body.center.y - 4,
+          this.facing,
+          this.attackKind,
+        );
+        this.lastAction =
+          this.attackKind === 'light'
+            ? `attack:light${this.activeComboStep + 1}`
+            : `attack:${this.attackKind}`;
       }
     }
   }
@@ -881,7 +1301,7 @@ export class PlayerController {
     this.riteCooldownTicks = rite.cooldownFrames;
 
     if (rite.healHp > 0) {
-      this.hp = Math.min(this.maxHp, this.hp + rite.healHp);
+      this.hp = Math.min(this.maxHp, this.hp + Math.round(rite.healHp * this.ritePowerMultiplier));
     }
     if (rite.poiseFrames > 0) {
       this.poiseBuffTicks = Math.max(this.poiseBuffTicks, rite.poiseFrames);
@@ -893,7 +1313,7 @@ export class PlayerController {
     this.audio?.playRite(rite.kind);
 
     const originX = this.sprite.x;
-    const originY = this.sprite.y;
+    const originY = this.getBody().center.y;
 
     if (rite.kind === 'heal') {
       this.vfx?.triggerRiteEffect('heal', originX, originY, this.facing);
@@ -902,6 +1322,18 @@ export class PlayerController {
     }
 
     if (rite.kind === 'projectile') {
+      const boltTex = VFX_SHEET_ASSETS.projectileBolt.key;
+      const boltAnim = VFX_SHEET_ASSETS.projectileBolt.animKey;
+      let boltSprite: Phaser.GameObjects.Sprite | null = null;
+      if (this.scene.textures.exists(boltTex)) {
+        boltSprite = this.scene.add
+          .sprite(originX + this.facing * 22, originY - 6, boltTex)
+          .setDepth(29)
+          .setFlipX(this.facing === -1);
+        if (this.scene.anims.exists(boltAnim)) {
+          boltSprite.play(boltAnim);
+        }
+      }
       this.projectiles.push({
         id: this.nextProjectileId++,
         rite,
@@ -911,8 +1343,15 @@ export class PlayerController {
         remainingDistance: rite.rangePx,
         facing: this.facing,
         active: true,
+        sprite: boltSprite,
       });
-      this.vfx?.triggerRiteEffect('projectile', originX, originY - 6, this.facing, { rangePx: rite.rangePx });
+      this.vfx?.triggerRiteEffect(
+        rite.id === 'rite_prism_volley' ? 'rite_prism_volley' : 'projectile',
+        originX,
+        originY - 6,
+        this.facing,
+        { rangePx: rite.rangePx },
+      );
       this.lastAction = `rite_fired:${rite.id}`;
       return;
     }
@@ -945,7 +1384,6 @@ export class PlayerController {
       return;
     }
 
-    // pulse / aoe_shatter / poise_buff shockwave
     const targetCenterX = rite.kind === 'aoe_shatter' ? originX + this.facing * 56 : originX;
     this.pendingRitePayloads.push({
       rite,
@@ -957,7 +1395,13 @@ export class PlayerController {
       aoeRadiusPx: Math.max(64, rite.aoeRadiusPx),
       rangePx: Math.max(rite.rangePx, rite.aoeRadiusPx),
     });
-    this.vfx?.triggerRiteEffect(rite.kind, targetCenterX, originY, this.facing, {
+    const visualKey =
+      rite.id === 'rite_cistern_ward' ||
+      rite.id === 'rite_sunburst_cleave' ||
+      rite.id === 'rite_abyssal_choir'
+        ? rite.id
+        : rite.kind;
+    this.vfx?.triggerRiteEffect(visualKey, targetCenterX, originY, this.facing, {
       aoeRadiusPx: rite.aoeRadiusPx,
       rangePx: rite.rangePx,
     });
@@ -969,13 +1413,16 @@ export class PlayerController {
     for (let i = this.projectiles.length - 1; i >= 0; i -= 1) {
       const p = this.projectiles[i]!;
       if (!p.active) {
+        p.sprite?.destroy();
         this.projectiles.splice(i, 1);
         continue;
       }
       p.x += p.vx;
       p.remainingDistance -= Math.abs(p.vx);
+      p.sprite?.setPosition(p.x, p.y);
       if (p.remainingDistance <= 0 || p.x < bounds.x - 16 || p.x > bounds.right + 16) {
         p.active = false;
+        p.sprite?.destroy();
         this.projectiles.splice(i, 1);
       }
     }
@@ -989,14 +1436,17 @@ export class PlayerController {
 
   public getActiveMeleeAttack(): ActiveMeleeHitbox | null {
     if (this.dead || this.attackFrame < 0) return null;
-    // Frame was incremented at end of tick; evaluate previous frame index for active check
     const evalFrame = Math.max(0, this.attackFrame - 1);
     if (!isHitboxActive(this.currentAttack, evalFrame)) return null;
 
+    const body = this.getBody();
     const reach = this.activeWeapon.reachPx;
-    const w = this.attackKind === 'heavy' ? Math.round(reach * 1.15) : reach;
+    const w =
+      this.attackKind === 'heavy' || this.attackKind === 'riposte'
+        ? Math.round(reach * 1.18)
+        : reach;
     const px = this.sprite.x + this.facing * Math.round(w * 0.58);
-    this.attackHitboxScratch.setTo(px - w / 2, this.sprite.y - 30, w, 54);
+    this.attackHitboxScratch.setTo(px - w / 2, body.center.y - 30, w, 54);
 
     const appliesVeilBonus =
       this.attackKind !== 'light' ||
@@ -1011,7 +1461,17 @@ export class PlayerController {
       facing: this.facing,
       appliesVeilBonus,
       critMarkBonus: this.veilStepCritMarkTicks > 0,
+      damageMultiplier: this.activeDamageMultiplier,
+      postureMultiplier: this.activePostureMultiplier,
+      veilMultiplier: this.activeVeilMultiplier,
     };
+  }
+
+  public consumePendingPlungeImpacts(): PendingPlungeImpact[] {
+    if (this.pendingPlungeImpacts.length === 0) return [];
+    const out = this.pendingPlungeImpacts;
+    this.pendingPlungeImpacts = [];
+    return out;
   }
 
   public consumePendingRitePayloads(): PendingRitePayload[] {
@@ -1030,9 +1490,6 @@ export class PlayerController {
     this.interference = nextInterference;
   }
 
-  /**
-   * Resolves an incoming attack or environmental hazard via pure HitResolver.resolveEnemyHit.
-   */
   public takeDamage(params: {
     readonly rawDamage: number;
     readonly damageKind: IncomingDamageKind;
@@ -1040,7 +1497,12 @@ export class PlayerController {
     readonly sourceX: number;
     readonly enemyVeil?: VeilState;
   }): EnemyHitResult {
-    const invulnerable = this.dead || this.isDodging || (this.hurtInvulnTicks > 0 && params.damageKind === 'physical');
+    const riposteInvuln = this.attackKind === 'riposte' && this.attackFrame >= 0;
+    const invulnerable =
+      this.dead ||
+      this.isDodging ||
+      riposteInvuln ||
+      (this.hurtInvulnTicks > 0 && params.damageKind === 'physical');
 
     const res = resolveEnemyHit({
       rawDamage: params.rawDamage,
@@ -1063,9 +1525,10 @@ export class PlayerController {
     this.interference = res.nextPlayerInterference;
     this.stamina = res.nextPlayerStamina;
 
+    const centerY = this.getBody().center.y;
     if (res.outcome === 'deflected') {
       this.audio?.playDeflect();
-      this.vfx?.triggerDeflectSparks(this.sprite.x + this.facing * 18, this.sprite.y - 6, this.facing);
+      this.vfx?.triggerDeflectSparks(this.sprite.x + this.facing * 18, centerY - 6, this.facing);
       this.lastAction = 'deflect_success';
     } else if (res.outcome === 'guarded' || res.outcome === 'guard_broken') {
       this.audio?.playGuardBlock();
@@ -1073,28 +1536,33 @@ export class PlayerController {
       this.sprite.setVelocityX(knockDir * (res.outcome === 'guard_broken' ? 240 : 120));
       if (res.outcome === 'guard_broken') {
         this.hitstunTicks = 24;
+        this.ripostePending = false;
       }
       this.lastAction = res.outcome;
     } else if (res.outcome === 'hit') {
+      this.ripostePending = false;
       this.audio?.playHit(false);
-      this.vfx?.triggerHitFlash(this.sprite.x, this.sprite.y - 8, false, this.facing);
+      this.vfx?.triggerHitFlash(this.sprite.x, centerY - 8, false, this.facing);
       this.hurtFlashTicks = 10;
       if (params.damageKind === 'physical') {
         this.hurtInvulnTicks = HURT_INVULN_TICKS;
       }
-      // Poise hyper-armor (rite_iron_vow) prevents hitstun & knockback interruption
       if (this.poiseBuffTicks === 0 && params.damageKind === 'physical') {
         const knockDir = this.sprite.x >= params.sourceX ? 1 : -1;
         this.sprite.setVelocity(knockDir * 220, -160);
         this.hitstunTicks = HITSTUN_TICKS;
         this.attackFrame = -1;
         this.riteCast = null;
+        this.isChargingHeavy = false;
+        this.heavyChargeFrames = 0;
+        this.isPlunging = false;
       }
       this.lastAction = `hurt:${params.damageKind}`;
     }
 
     if (res.playerDied && !this.dead) {
       this.dead = true;
+      this.ripostePending = false;
       this.sprite.setVelocity(0, 0);
       this.sprite.setAcceleration(0, 0);
       this.lastAction = 'dead';
@@ -1104,68 +1572,63 @@ export class PlayerController {
     return res;
   }
 
-  private drawVisuals(timeSec: number): void {
-    const g = this.rigGraphics;
-    g.clear();
+  private resolveDesiredAnim(): string {
+    if (this.dead) return 'death';
+    if (this.hurtFlashTicks > 0) return 'hurt';
+    if (this.isPlunging || this.plungeRecoveryTicks > 0) return 'plunge';
+    if (this.isChargingHeavy) return 'heavy_charge';
+    if (this.attackFrame >= 0) {
+      if (this.attackKind === 'riposte') return 'riposte';
+      if (this.attackKind === 'heavy') return 'heavy_release';
+      if (this.attackKind === 'guard_counter') return 'guard_counter';
+      if (this.activeComboStep === 2) return 'light3';
+      if (this.activeComboStep === 1) return 'light2';
+      return 'light1';
+    }
+    if (this.riteCast !== null) return 'rite';
+    if (this.healAnimTicks > 0) return 'heal';
+    if (this.isDodging) return 'dodge';
+    if (this.isDeflecting) return 'parry';
+    if (this.isGuarding) return 'guard';
+    if (this.isClimbing) return 'climb';
 
     const body = this.getBody();
-    let rigPhase: RigAttackPhase = 'none';
-    let rigProgress = 0;
+    if (!body.blocked.down) {
+      return body.velocity.y < 0 ? 'jump' : 'fall';
+    }
+    if (Math.abs(body.velocity.x) > 18) return 'run';
+    return 'idle';
+  }
 
-    if (this.attackFrame >= 0) {
-      const f = Math.max(0, this.attackFrame - 1);
-      const phase = getAttackPhase(this.currentAttack, f);
-      if (phase === 'startup') {
-        rigPhase = 'startup';
-        rigProgress = this.currentAttack.startupFrames > 0 ? f / this.currentAttack.startupFrames : 1;
-      } else if (phase === 'active') {
-        rigPhase = 'active';
-        rigProgress =
-          this.currentAttack.activeFrames > 0
-            ? (f - this.currentAttack.startupFrames) / this.currentAttack.activeFrames
-            : 1;
-      } else if (phase === 'recovery') {
-        rigPhase = 'recovery';
-        rigProgress =
-          this.currentAttack.recoveryFrames > 0
-            ? (f - this.currentAttack.startupFrames - this.currentAttack.activeFrames) /
-              this.currentAttack.recoveryFrames
-            : 1;
-      }
+  private updateSpritePresentation(timeSec: number): void {
+    this.sprite.setFlipX(this.facing === -1);
+
+    if (this.hurtFlashTicks > 0) {
+      this.sprite.setTint(0xff9aa6);
+    } else if (this.isChargingHeavy) {
+      const pulse = 0.5 + 0.5 * Math.sin(timeSec * 16);
+      this.sprite.setTint(pulse > 0.5 ? 0xffebad : 0xe0c068);
+    } else if (this.poiseBuffTicks > 0) {
+      this.sprite.setTint(0xf5d482);
+    } else if (this.isDeflecting) {
+      this.sprite.setTint(0x9beeff);
+    } else {
+      this.sprite.clearTint();
     }
 
-    drawGothicCharacterRig(g, {
-      x: this.sprite.x,
-      y: body.bottom,
-      classId: this.activeClass.id,
-      facing: this.facing,
-      timeSec,
-      vx: body.velocity.x,
-      vy: body.velocity.y,
-      onGround: body.blocked.down,
-      attackPhase: rigPhase,
-      attackKind: this.attackKind,
-      attackProgress: rigProgress,
-      isGuarding: this.isGuarding,
-      isDeflecting: this.isDeflecting,
-      isDodging: this.isDodging,
-      isHurt: this.hurtFlashTicks > 0,
-      hasPoiseBuff: this.poiseBuffTicks > 0,
-      interferenceRatio: this.interference.current / this.interference.max,
-      anchor: 'bottom',
-    });
-
-    // Draw moving Starlight Lance projectiles
-    const pg = this.projectileGraphics;
-    pg.clear();
-    for (const p of this.projectiles) {
-      if (!p.active) continue;
-      pg.lineStyle(7, 0x38bdf8, 0.55);
-      pg.lineBetween(p.x - p.facing * 26, p.y, p.x + p.facing * 18, p.y);
-      pg.lineStyle(2.6, 0xf0fdff, 0.98);
-      pg.lineBetween(p.x - p.facing * 20, p.y, p.x + p.facing * 20, p.y);
-      pg.fillStyle(0xffffff, 1);
-      pg.fillCircle(p.x + p.facing * 18, p.y, 4);
+    const animName = this.resolveDesiredAnim();
+    const animKey = getPlayerAnimKey(this.activeClass.id, animName);
+    if (this.currentAnimKey !== animKey) {
+      if (this.scene.anims.exists(animKey)) {
+        this.sprite.play(animKey, true);
+        this.currentAnimKey = animKey;
+      } else {
+        const fallback = getPlayerAnimKey(this.activeClass.id, 'idle');
+        if (this.scene.anims.exists(fallback)) {
+          this.sprite.play(fallback, true);
+          this.currentAnimKey = fallback;
+        }
+      }
     }
   }
 
@@ -1208,6 +1671,13 @@ export class PlayerController {
       poiseBuffTicks: this.poiseBuffTicks,
       guardCounterFrames: this.interference.guardCounterWindowFrames,
       radiationResist: this.activeClass.radiationResist,
+      comboStep: this.comboState.step,
+      lastAttackKind: this.attackKind,
+      isChargingHeavy: this.isChargingHeavy,
+      heavyChargeRatio: this.isChargingHeavy
+        ? Math.min(1, this.heavyChargeFrames / MAX_HEAVY_CHARGE_FRAMES)
+        : 0,
+      isPlunging: this.isPlunging,
       lastAction: this.lastAction,
     };
   }
@@ -1216,9 +1686,11 @@ export class PlayerController {
     if (this.destroyed) return;
     this.destroyed = true;
     this.pendingRitePayloads = [];
+    this.pendingPlungeImpacts = [];
+    for (const p of this.projectiles) {
+      p.sprite?.destroy();
+    }
     this.projectiles = [];
-    this.rigGraphics.destroy();
-    this.projectileGraphics.destroy();
     this.sprite.destroy();
   }
 }

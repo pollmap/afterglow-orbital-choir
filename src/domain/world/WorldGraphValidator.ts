@@ -14,6 +14,10 @@ export interface RoomNodeDef {
   zone: string;
   elevation: number;
   role: string;
+  verticalSliceActive?: boolean;
+  campaignActive?: boolean;
+  mapFile?: string;
+  tilesetZone?: string;
   hasGroundingStation: boolean;
   hasRelayAnchor: boolean;
   bossId?: string;
@@ -35,6 +39,8 @@ export interface WorldGraphReport {
   shortcutEdgeCount: number;
   cycleCount: number;
   optionalPocketCount: number;
+  bossArenaCount: number;
+  campaignActiveCount: number;
 }
 
 function isGatedOrLockedExit(exit: RoomExitDef, acquiredFlags: ReadonlySet<string>): boolean {
@@ -189,6 +195,29 @@ export function validateWorldGraph(graph: WorldGraphDef): WorldGraphReport {
     }
   }
 
+  // Campaign multi-boss sequence break checks (when Zone 2-5 boss arenas are active)
+  const f03Room = roomMap.get('F03_PUMP_CONDUIT');
+  if (f03Room?.role === 'boss_arena' && reachableWithoutBossOrAbilities.has('G01_ORCHARD_CANOPY')) {
+    sequenceBreakDetected = true;
+    errors.push(
+      `Sequence break: 'G01_ORCHARD_CANOPY' is reachable from hub without defeating B01_WARDEN_ARENA or F03_PUMP_CONDUIT`,
+    );
+  }
+  const g01Room = roomMap.get('G01_ORCHARD_CANOPY');
+  if (g01Room?.role === 'boss_arena' && reachableWithoutBossOrAbilities.has('A04_HIGH_VIADUCT')) {
+    sequenceBreakDetected = true;
+    errors.push(
+      `Sequence break: 'A04_HIGH_VIADUCT' is reachable from hub without defeating G01_ORCHARD_CANOPY`,
+    );
+  }
+  const a04Room = roomMap.get('A04_HIGH_VIADUCT');
+  if (a04Room?.role === 'boss_arena' && reachableWithoutBossOrAbilities.has('C01_CROWN_DOWNLINK')) {
+    sequenceBreakDetected = true;
+    errors.push(
+      `Sequence break: 'C01_CROWN_DOWNLINK' is reachable from hub without fulfilling charter mandates`,
+    );
+  }
+
   // Connected components count C for accurate cyclomatic complexity: E - V + C
   const compVisited = new Set<string>();
   let componentCount = 0;
@@ -211,6 +240,8 @@ export function validateWorldGraph(graph: WorldGraphDef): WorldGraphReport {
   const cycleCount =
     roomMap.size === 0 ? 0 : Math.max(0, undirectedEdges.size - roomMap.size + componentCount);
   const optionalPocketCount = Array.from(roomMap.values()).filter((r) => r.role === 'optional_dungeon').length;
+  const bossArenaCount = Array.from(roomMap.values()).filter((r) => r.role === 'boss_arena').length;
+  const campaignActiveCount = Array.from(roomMap.values()).filter((r) => r.campaignActive === true).length;
 
   return {
     valid: errors.length === 0,
@@ -221,5 +252,7 @@ export function validateWorldGraph(graph: WorldGraphDef): WorldGraphReport {
     shortcutEdgeCount: shortcutEdges.size,
     cycleCount,
     optionalPocketCount,
+    bossArenaCount,
+    campaignActiveCount,
   };
 }

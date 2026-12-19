@@ -7540,6 +7540,11 @@
       "value": "OUTER_CAUSEWAY"
     },
     {
+      "name": "tilesetZone",
+      "type": "string",
+      "value": "OUTER_CAUSEWAY"
+    },
+    {
       "name": "elevation",
       "type": "int",
       "value": 1

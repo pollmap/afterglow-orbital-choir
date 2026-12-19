@@ -6250,6 +6250,29 @@
               "value": "외곽 성벽로 (L02)"
             }
           ]
+        },
+        {
+          "height": 72,
+          "id": 6,
+          "name": "aurelius_inquisitor",
+          "rotation": 0,
+          "type": "npc",
+          "visible": true,
+          "width": 48,
+          "x": 744,
+          "y": 536,
+          "properties": [
+            {
+              "name": "npcId",
+              "type": "string",
+              "value": "aurelius_inquisitor"
+            },
+            {
+              "name": "labelKo",
+              "type": "string",
+              "value": "대심문관 주교 오렐리우스"
+            }
+          ]
         }
       ],
       "opacity": 1,
@@ -6260,7 +6283,7 @@
     }
   ],
   "nextlayerid": 7,
-  "nextobjectid": 6,
+  "nextobjectid": 7,
   "orientation": "orthogonal",
   "properties": [
     {
@@ -6275,6 +6298,11 @@
     },
     {
       "name": "zone",
+      "type": "string",
+      "value": "OUTER_CAUSEWAY"
+    },
+    {
+      "name": "tilesetZone",
       "type": "string",
       "value": "OUTER_CAUSEWAY"
     },

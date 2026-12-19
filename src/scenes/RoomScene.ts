@@ -1,10 +1,24 @@
 import Phaser from 'phaser';
 import circuitData from '../data/progression/astrolabe-circuit-nodes.json';
+import classesData from '../data/progression/starting-classes.json';
+import enemiesData from '../data/enemies/vertical-slice-enemies.json';
+import weaponsData from '../data/combat/weapons-and-rites.json';
+import worldGraphData from '../data/world/world-graph.json';
 import {
   extractCombatModifiers,
   type CombatModifiers,
+  type PlayerAttackKind,
 } from '../domain/combat/HitResolver';
 import { applyVeilDamage } from '../domain/combat/VeilBreakSystem';
+import { type GameAction } from '../domain/input/InputActions';
+import {
+  applyLevelUp,
+  createInitialLevelStats,
+  getLevelFromStats,
+  sanitizeLevelStats,
+  type LevelAttribute,
+  type PlayerLevelStats,
+} from '../domain/progression/LevelingSystem';
 import {
   solveMoraCircuitFromSpec,
   type CircuitBoardSpec,
@@ -16,13 +30,18 @@ import {
   createStoryState,
   cycleUnlockedAstrolabeTier,
   deliverTabletToLina,
+  getRemainingCharterGuardians,
   hydrateStoryState,
-  recordAurielDefeated,
+  isBossDefeated,
   recordAurielVeilBreak,
+  recordBossDefeated,
+  recordDiscoveredRoom,
+  recordEnding,
   recordS01TabletFound,
+  recordShortcutFlag,
   recordSpokeMarcusIntro,
-  unlockZ1Lift,
   type AstrolabeTier,
+  type CampaignEndingId,
   type StoryState,
 } from '../domain/quests/StoryState';
 import {
@@ -36,7 +55,7 @@ import {
   type SkyAlertState,
 } from '../domain/world/SkyAlertSystem';
 import { CombatCoordinator } from '../gameplay/combat/CombatCoordinator';
-import { AurielBossAI } from '../gameplay/enemies/AurielBossAI';
+import { AurielBossAI, type BossData } from '../gameplay/enemies/AurielBossAI';
 import { EnemyAI } from '../gameplay/enemies/EnemyAI';
 import { PlayerController, type PlayerSnapshot } from '../gameplay/player/PlayerController';
 import { GOTHIC_PALETTE } from '../gameplay/vfx/GothicTileIndices';
@@ -52,6 +71,7 @@ import {
 } from '../gameplay/world/RoomLoader';
 import type { DoorGateSpec } from '../gameplay/world/ShortcutController';
 import { GothicAudioEngine } from '../infrastructure/audio/GothicAudioEngine';
+import { InputManager, type InputFrameSnapshot } from '../infrastructure/input/InputManager';
 import {
   createDefaultSaveData,
   SaveRepository,
@@ -59,17 +79,20 @@ import {
   type ResidueDropRecord,
   type SaveGameData,
 } from '../infrastructure/save/SaveRepository';
-import { AltarModal, type RelicBoardPlacement } from '../ui/AltarModal';
+import { AltarModal, type AltarTabId, type RelicBoardPlacement } from '../ui/AltarModal';
 import {
   DialogueOverlay,
   type DialogueNpcId,
   type L07BranchChoice,
 } from '../ui/DialogueOverlay';
+import { EquipmentModal } from '../ui/EquipmentModal';
 import {
   HudController,
   type HudBossSnapshot,
   type HudSnapshot,
 } from '../ui/HudController';
+import { SettingsModal } from '../ui/SettingsModal';
+import { WorldMapModal } from '../ui/WorldMapModal';
 import {
   AUDIO_REGISTRY_KEY,
   ROOM_SCENE_KEY,
@@ -81,12 +104,46 @@ export interface RoomSceneInitData extends Partial<RoomSceneStartData> {
   readonly doorId?: string;
 }
 
+export type ActiveModalKind =
+  | 'none'
+  | 'dialogue'
+  | 'altar'
+  | 'world_map'
+  | 'equipment'
+  | 'settings'
+  | 'death'
+  | 'victory';
+
 export interface RoomE2eStateSnapshot {
   readonly scene: typeof ROOM_SCENE_KEY;
   readonly simulationTick: number;
   readonly roomId: string;
   readonly roomDisplayNameKo: string;
+  readonly zone: string;
   readonly classId: string;
+  readonly hp: number;
+  readonly maxHp: number;
+  readonly stamina: number;
+  readonly maxStamina: number;
+  readonly level: number;
+  readonly stats: PlayerLevelStats;
+  readonly equippedWeaponId: string;
+  readonly equippedRiteId: string;
+  readonly unlockedWeapons: readonly string[];
+  readonly unlockedRites: readonly string[];
+  readonly discoveredRooms: readonly string[];
+  readonly defeatedBosses: readonly string[];
+  readonly endingId: string | null;
+  readonly activeDevice: 'kbm' | 'gamepad';
+  readonly comboStep: number;
+  readonly lastAttackKind: PlayerAttackKind;
+  readonly bossHp: number;
+  readonly bossVeil: number;
+  readonly bossVeilBroken: boolean;
+  readonly enemyCount: number;
+  readonly astrolabeTier: AstrolabeTier;
+  readonly skyAlertStage: SkyAlertStage;
+  readonly chaliceCharges: number;
   readonly player: {
     readonly x: number;
     readonly y: number;
@@ -131,7 +188,7 @@ export interface RoomE2eStateSnapshot {
     readonly isMoving: boolean;
     readonly playerOnCage: boolean;
   } | null;
-  readonly activeModal: 'none' | 'dialogue' | 'altar' | 'death' | 'victory';
+  readonly activeModal: ActiveModalKind;
   readonly collectedRelics: readonly string[];
   readonly equippedRelicsCount: number;
   readonly residueCount: number;
@@ -167,12 +224,37 @@ const FIXED_DT_MS = 1000 / 60;
 const DEFAULT_HUB_ROOM_ID = 'H01_BELLWETHER_HUB';
 const DEFAULT_CLASS_ID = 'wayfarer_knight';
 const CIRCUIT_WIRES_STORAGE_KEY = 'afterglow_v4_circuit_wires_v1';
+const REDUCE_SHAKE_STORAGE_KEY = 'afterglow_v4_reduce_shake_v1';
 const VS_OBTAINABLE_RELICS: readonly string[] = [
   'hv_capacitor',
   'gold_bus_bar',
   'signal_amp_coil',
 ];
 const CIRCUIT_SPEC = circuitData as unknown as CircuitBoardSpec;
+const CLASS_LIST = classesData.classes as ReadonlyArray<{
+  readonly id: string;
+  readonly startingWeaponId: string;
+  readonly startingRiteId: string;
+}>;
+const BOSS_LIST = enemiesData.bosses as readonly BossData[];
+const WEAPON_NAME_MAP = new Map<string, { readonly mythName: string; readonly techName: string }>(
+  (weaponsData.weapons as ReadonlyArray<{ readonly id: string; readonly mythName: string; readonly techName: string }>).map(
+    (w) => [w.id, { mythName: w.mythName, techName: w.techName }],
+  ),
+);
+const RITE_NAME_MAP = new Map<string, { readonly mythName: string; readonly techName: string }>(
+  (weaponsData.ritesAndMiracles as ReadonlyArray<{ readonly id: string; readonly mythName: string; readonly techName: string }>).map(
+    (r) => [r.id, { mythName: r.mythName, techName: r.techName }],
+  ),
+);
+const WEAPON_IDS_SET = new Set(WEAPON_NAME_MAP.keys());
+const RITE_IDS_SET = new Set(RITE_NAME_MAP.keys());
+
+const ROOM_ZONE_BY_ID = new Map<string, string>(
+  (worldGraphData.rooms as ReadonlyArray<{ readonly id: string; readonly zone: string }>).map(
+    (r) => [r.id, r.zone],
+  ),
+);
 
 const ZONE_SUBTITLE_KO: Readonly<Record<string, string>> = {
   BELLWETHER: '종루 마을 권역',
@@ -189,9 +271,42 @@ const RELIC_NAMES_KO: Readonly<Record<string, { readonly myth: string; readonly 
   signal_amp_coil: { myth: '공명 구리 고리', tech: 'RF 신호 증폭 코일' },
 };
 
+const SHORTCUT_TOAST_KO: Readonly<Record<string, { readonly title: string; readonly body: string }>> = {
+  flag_z1_lift_unlocked: {
+    title: '화물 승강기 지름길 개통',
+    body: '화물 승강 수직갱(L08)이 접지 제단(L04)과 종루 마을(H01) 서쪽 승강구로 직통 연결되었습니다!',
+  },
+  flag_z2_drain_sluice_open: {
+    title: '수몰 수문 개방',
+    body: '배수 수문 빗장이 풀려 수몰 지하당(F01~F03) 깊은 구역으로 통행할 수 있습니다.',
+  },
+  flag_z4_belltower_ladder_kicked: {
+    title: '성가대 망루 사다리 전개',
+    body: '종루 상부에서 내려가는 단축 사다리가 고정되었습니다.',
+  },
+};
+
 function isDebugQueryEnabled(): boolean {
   if (typeof window === 'undefined') return false;
   return new URLSearchParams(window.location.search).get('debug') === '1';
+}
+
+function loadReduceShake(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(REDUCE_SHAKE_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function saveReduceShake(value: boolean): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(REDUCE_SHAKE_STORAGE_KEY, value ? '1' : '0');
+    }
+  } catch {
+    // Ignore storage quota restrictions
+  }
 }
 
 function loadStoredWires(): GridCoord[] {
@@ -248,20 +363,28 @@ function toEquippedRelicPlacements(board: readonly RelicBoardPlacement[]): Equip
 }
 
 function resolveDialogueNpcId(rawId: string | undefined): DialogueNpcId | null {
-  if (rawId === 'marcus_ash_friar' || rawId === 'lina_glasswright' || rawId === 'cassian_unbound') {
-    return rawId;
+  switch (rawId) {
+    case 'marcus_ash_friar':
+    case 'lina_glasswright':
+    case 'cassian_unbound':
+    case 'aurelius_inquisitor':
+    case 'valerius_curia':
+    case 'bert_leaden_order':
+    case 'elena_cloister':
+      return rawId;
+    default:
+      return null;
   }
-  return null;
 }
 
 /**
- * RoomScene — Full 10-room Vertical Slice Gameplay Scene for
+ * RoomScene — Full 6-Zone, 17-Room Campaign Gameplay Scene for
  * AFTERGLOW: GILDED ENCLOSURE (`잔광 — 천궁의 울타리`).
  *
- * Orchestrates Tiled room loading, 60Hz fixed-step combat (`PlayerController`,
- * `EnemyAI`, `AurielBossAI`, `CombatCoordinator`), environmental hazards (`HazardController`),
- * `L08` Firelink freight lift (`LiftController`), Gothic parallax & Lights2D,
- * procedural Web Audio, diegetic Tier 0->3 UI (`HudController`, `DialogueOverlay`, `AltarModal`),
+ * Orchestrates Tiled room loading across all 6 zones & 5 bosses, `InputManager` universal PC + Gamepad controls,
+ * 60Hz Soulslike combat (`PlayerController`, `EnemyAI`, `AurielBossAI`, `CombatCoordinator`),
+ * 6-zone parallax & Lights2D, dynamic BGM switching, full RPG progression & UI modals
+ * (`HudController`, `DialogueOverlay`, `AltarModal`, `WorldMapModal`, `EquipmentModal`, `SettingsModal`),
  * and `SaveRepository` persistence.
  */
 export class RoomScene extends Phaser.Scene {
@@ -277,6 +400,11 @@ export class RoomScene extends Phaser.Scene {
   private relayAnchorRoomId: string | null = null;
   private initialClassId = DEFAULT_CLASS_ID;
   private initialHp: number | undefined = undefined;
+  private initialWeaponId: string | undefined = undefined;
+  private initialRiteId: string | undefined = undefined;
+  private playerStats: PlayerLevelStats = createInitialLevelStats();
+  private unlockedWeapons: string[] = [];
+  private unlockedRites: string[] = [];
   private storyState: StoryState = createStoryState();
   private skyAlert: SkyAlertState = createSkyAlertState(0);
   private collectedRelics: string[] = [];
@@ -285,16 +413,26 @@ export class RoomScene extends Phaser.Scene {
   private combatModifiers: CombatModifiers = {};
   private residueCount = 0;
   private residueDrop: ResidueDropRecord | null = null;
+  private deferredBossArenaRoomId: string | null = null;
+  private pendingSanctuarySpawnKind: 'altar' | 'relay_anchor' | null = null;
+  private sanctuaryAltarCenter: { readonly x: number; readonly y: number } | null = null;
+  private sanctuarySafeActive = false;
+  private lastInputFrame: InputFrameSnapshot | null = null;
   private playTimeSec = 0;
+  private reduceShake = false;
 
   // Core scene systems
   private audio!: GothicAudioEngine;
   private detachAutoUnlock: (() => void) | null = null;
+  private inputManager!: InputManager;
   private vfx!: GothicVfxManager;
   private parallax!: ParallaxLightingController;
   private hud!: HudController;
   private dialogueOverlay!: DialogueOverlay;
   private altarModal!: AltarModal;
+  private worldMapModal!: WorldMapModal;
+  private equipmentModal!: EquipmentModal;
+  private settingsModal!: SettingsModal;
   private player!: PlayerController;
   private combatCoordinator!: CombatCoordinator;
 
@@ -302,23 +440,14 @@ export class RoomScene extends Phaser.Scene {
   private loadedRoom: LoadedRoom | null = null;
   private enemies: EnemyAI[] = [];
   private boss: AurielBossAI | null = null;
+  private bossMusicPhase: 0 | 1 | 2 = 0;
   private hazardController: HazardController | null = null;
   private residueMarkerGfx: Phaser.GameObjects.Graphics | null = null;
   private lastHazardResult: HazardTickResult | null = null;
   private lastLiftSnapshot: LiftSnapshot | null = null;
   private currentInteractPrompt: string | null = null;
-
-  // Keyboard handles owned by RoomScene (non-overlapping with PlayerController JustDown keys)
-  private keyE?: Phaser.Input.Keyboard.Key;
-  private keyM?: Phaser.Input.Keyboard.Key;
-  private keyF1?: Phaser.Input.Keyboard.Key;
-  private keyN?: Phaser.Input.Keyboard.Key;
-  private keyF2?: Phaser.Input.Keyboard.Key;
-  private keyEsc?: Phaser.Input.Keyboard.Key;
-  private keyW?: Phaser.Input.Keyboard.Key;
-  private keyS?: Phaser.Input.Keyboard.Key;
-  private keyUp?: Phaser.Input.Keyboard.Key;
-  private keyDown?: Phaser.Input.Keyboard.Key;
+  private currentActiveDevice: 'kbm' | 'gamepad' = 'kbm';
+  private debugSkyKey?: Phaser.Input.Keyboard.Key;
 
   // Latched inputs consumed cleanly inside 60Hz worldstep
   private pendingLiftUpJustPressed = false;
@@ -347,15 +476,18 @@ export class RoomScene extends Phaser.Scene {
     this.initData = data ?? {};
     this.isDebugMode = isDebugQueryEnabled();
     this.cleanedUp = false;
+    this.reduceShake = loadReduceShake();
 
     this.loadedRoom = null;
     this.enemies = [];
     this.boss = null;
+    this.bossMusicPhase = 0;
     this.hazardController = null;
     this.residueMarkerGfx = null;
     this.lastHazardResult = null;
     this.lastLiftSnapshot = null;
     this.currentInteractPrompt = null;
+    this.currentActiveDevice = 'kbm';
 
     this.simTick = 0;
     this.simTimeSec = 0;
@@ -371,6 +503,9 @@ export class RoomScene extends Phaser.Scene {
     this.pendingLiftUpJustPressed = false;
     this.pendingLiftDownJustPressed = false;
     this.pendingLiftInteractJustPressed = false;
+    this.pendingSanctuarySpawnKind = null;
+    this.sanctuaryAltarCenter = null;
+    this.sanctuarySafeActive = false;
 
     this.hydrateSessionState();
   }
@@ -378,7 +513,7 @@ export class RoomScene extends Phaser.Scene {
   public create(): void {
     this.cameras.main.setBackgroundColor('#0d0c11');
 
-    // 1. Reuse shared GothicAudioEngine from TitleClassSelectScene registry if present
+    // 1. Reuse shared GothicAudioEngine
     const existingAudio = this.registry.get(AUDIO_REGISTRY_KEY) as GothicAudioEngine | undefined;
     if (existingAudio) {
       this.audio = existingAudio;
@@ -389,15 +524,30 @@ export class RoomScene extends Phaser.Scene {
     this.detachAutoUnlock = this.audio.attachAutoUnlock();
     this.audio.setSkyAmbience(this.skyAlert.stage);
 
-    // 2. Parallax backdrop & Phaser 4.3 Lights2D manager + VFX manager
+    // 2. Unified InputManager + InputBindingsRepository
+    this.inputManager = new InputManager({ targetElement: this.game.canvas });
+
+    if (this.isDebugMode && this.input.keyboard) {
+      this.debugSkyKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.F2, false);
+    }
+
+    // 3. Parallax backdrop & Phaser 4.3 Lights2D manager + VFX manager
+    const initialZone = ROOM_ZONE_BY_ID.get(this.currentRoomId) ?? 'BELLWETHER';
     this.parallax = new ParallaxLightingController(this, {
       worldWidth: 1600,
       worldHeight: 720,
       indoor: false,
+      zone: initialZone,
     });
+    this.parallax.setReduceShake(this.reduceShake);
     this.vfx = new GothicVfxManager(this, 38);
+    this.vfx.setReduceShake(this.reduceShake);
 
-    // 3. Gothic HUD + Dialogue + Altar UI overlays mounted inside `#game`
+    // 4. Gothic HUD & all UI Modals mounted inside `#game`
+    const uiAudioHooks = {
+      onUiHover: () => this.audio?.playUiHover(),
+      onUiConfirm: () => this.audio?.playUiConfirm(),
+    };
     this.hud = new HudController({
       container: '#game',
       onToggleMute: () => {
@@ -407,15 +557,26 @@ export class RoomScene extends Phaser.Scene {
       onCycleAstrolabeTier: () => {
         this.handleCycleAstrolabeTier();
       },
+      onOpenWorldMap: () => {
+        this.openWorldMapModal();
+      },
+      onOpenEquipment: () => {
+        this.openEquipmentModal();
+      },
+      onOpenSettings: () => {
+        this.openSettingsModal();
+      },
+      getPromptLabel: (action) => this.inputManager.getPromptLabel(action),
+      ...uiAudioHooks,
     });
-    this.dialogueOverlay = new DialogueOverlay({
-      container: this.hud.getRootElement(),
-    });
-    this.altarModal = new AltarModal({
-      container: this.hud.getRootElement(),
-    });
+    const uiRoot = this.hud.getRootElement();
+    this.dialogueOverlay = new DialogueOverlay({ container: uiRoot, ...uiAudioHooks });
+    this.altarModal = new AltarModal({ container: uiRoot, ...uiAudioHooks });
+    this.worldMapModal = new WorldMapModal({ container: uiRoot, ...uiAudioHooks });
+    this.equipmentModal = new EquipmentModal({ container: uiRoot, ...uiAudioHooks });
+    this.settingsModal = new SettingsModal({ container: uiRoot, ...uiAudioHooks });
 
-    // 4. Recompute initial MORA circuit modifiers and instantiate PlayerController
+    // 5. Instantiate PlayerController with modifiers, stats & starting/equipped gear
     this.combatModifiers = this.computeCircuitModifiers();
     this.player = new PlayerController(this, {
       x: 240,
@@ -425,6 +586,7 @@ export class RoomScene extends Phaser.Scene {
       vfx: this.vfx,
       audio: this.audio,
       modifiers: this.combatModifiers,
+      levelStats: this.playerStats,
       depth: 22,
       onDeath: () => {
         this.handlePlayerDeath();
@@ -433,9 +595,18 @@ export class RoomScene extends Phaser.Scene {
         this.escalateSkyAlertWithAudio(skyHeatDelta);
       },
     });
-    this.player.bindKeyboard();
+    if (this.initialWeaponId) {
+      this.player.equipWeapon(this.initialWeaponId);
+    }
+    if (this.initialRiteId) {
+      this.player.equipRite(this.initialRiteId);
+    }
+    if (this.initialHp !== undefined) {
+      this.player.applyHitOutcomeFromResolver(this.initialHp, this.player.getInterferenceState());
+    }
+    this.ensureClassStarterGearUnlocked(this.player.getClassData().id);
 
-    // 5. CombatCoordinator bridging PlayerController, EnemyAI[], and AurielBossAI
+    // 6. CombatCoordinator
     this.combatCoordinator = new CombatCoordinator(this, this.player, {
       vfx: this.vfx,
       audio: this.audio,
@@ -454,17 +625,14 @@ export class RoomScene extends Phaser.Scene {
         onFirstAurielVeilBreak: () => {
           this.handleFirstAurielVeilBreak();
         },
-        onBossDefeated: (_bossId, residueDrop) => {
-          this.handleBossDefeated(residueDrop);
+        onBossDefeated: (bossId, residueDrop) => {
+          this.handleBossDefeated(bossId, residueDrop);
         },
         onPlayerDied: () => {
           this.handlePlayerDeath();
         },
       },
     });
-
-    // 6. Bind RoomScene-specific hotkeys (non-colliding with PlayerController)
-    this.bindRoomKeys();
 
     // 7. Load initial room, attach camera follow, and start 60Hz worldstep loop
     this.enterRoom(this.currentRoomId, this.currentDoorId, true);
@@ -484,12 +652,14 @@ export class RoomScene extends Phaser.Scene {
 
     const clampedDelta = Math.min(Math.max(delta, 0), 50);
     const paused = this.isGameplayPaused();
+    const blocked = paused || this.isTransitioning;
+    this.inputManager.setGameplayBlocked(blocked);
 
-    // 1. Always process RoomScene Escape fallback & M/F1/N/F2 hotkeys when appropriate
-    this.pollSceneHotkeys(paused);
-
-    // 2. Manage hit-stop countdown & modal pause synchronization with Arcade Physics world
     if (paused) {
+      const frame = this.inputManager.pollFrame(clampedDelta / FIXED_DT_MS);
+      this.lastInputFrame = frame;
+      this.currentActiveDevice = frame.activeDevice;
+      this.handleSceneInputActions(frame, true);
       this.player.setInputLocked(true);
       if (!this.physics.world.isPaused) {
         this.physics.world.pause();
@@ -508,17 +678,36 @@ export class RoomScene extends Phaser.Scene {
         this.physics.world.resume();
       }
     } else {
-      this.player.setInputLocked(this.isTransitioning);
-      if (this.physics.world.isPaused && !this.isTransitioning) {
-        this.physics.world.resume();
-      }
-      if (!this.isTransitioning) {
-        this.player.pollKeyboard();
-        this.pollInteractAndLiftKeys();
+      const frame = this.inputManager.pollFrame(clampedDelta / FIXED_DT_MS);
+      this.lastInputFrame = frame;
+      this.currentActiveDevice = frame.activeDevice;
+      this.handleSceneInputActions(frame, false);
+
+      const pausedNow = this.isGameplayPaused();
+      this.player.setInputLocked(this.isTransitioning || pausedNow);
+      if (pausedNow) {
+        if (!this.physics.world.isPaused) {
+          this.physics.world.pause();
+        }
+      } else {
+        if (this.physics.world.isPaused && !this.isTransitioning) {
+          this.physics.world.resume();
+        }
+        if (!this.isTransitioning) {
+          const canRiposte = this.combatCoordinator.hasRiposteTargetInRange(88);
+          const hasPlungeClearance = this.checkPlayerPlungeClearance();
+          this.player.applyFrameInput(frame, {
+            hasPlungeClearance,
+            canRiposte,
+            onConsumeLmbPlunge: () => this.inputManager.consumeLmbPlunge(),
+          });
+          this.processRoomInteractAndLift(frame);
+        }
       }
     }
 
-    // 3. Visual effects, parallax lighting, and dropped residue lantern pulse
+    this.updateBossMusicState();
+
     this.vfx.update(clampedDelta);
     this.parallax.update(time, clampedDelta, {
       playerX: this.player.sprite.x,
@@ -532,13 +721,179 @@ export class RoomScene extends Phaser.Scene {
     });
     this.renderResidueMarker(time * 0.001);
 
-    // 4. Sync Gothic HUD & frozen read-only E2E state
     this.syncHud();
     this.publishE2eState();
   }
 
+  private handleSceneInputActions(frame: InputFrameSnapshot, paused: boolean): void {
+    const uiEdges = paused
+      ? (
+          this.inputManager as {
+            pollUiEdges?: () => { pause: boolean; worldMap: boolean; equipmentMenu: boolean };
+          }
+        ).pollUiEdges?.()
+      : undefined;
+
+    if (
+      this.settingsModal.isOpen() &&
+      (this.settingsModal as { isListening?: () => boolean }).isListening?.()
+    ) {
+      return;
+    }
+
+    const pausePressed = uiEdges ? uiEdges.pause : frame.justPressed.pause;
+    const worldMapPressed = uiEdges ? uiEdges.worldMap : frame.justPressed.world_map;
+    const equipmentMenuPressed = uiEdges ? uiEdges.equipmentMenu : frame.justPressed.equipment_menu;
+
+    // Pause / Esc closes active modal or opens SettingsModal
+    if (pausePressed) {
+      if (this.dialogueOverlay.isOpen()) {
+        this.dialogueOverlay.close();
+        this.audio.playUiConfirm();
+        this.interactCooldownTicks = 12;
+        return;
+      }
+      if (this.altarModal.isOpen()) {
+        this.altarModal.close();
+        this.audio.playUiConfirm();
+        this.interactCooldownTicks = 12;
+        return;
+      }
+      if (this.worldMapModal.isOpen()) {
+        this.worldMapModal.close();
+        this.audio.playUiConfirm();
+        this.interactCooldownTicks = 12;
+        return;
+      }
+      if (this.equipmentModal.isOpen()) {
+        this.equipmentModal.close();
+        this.audio.playUiConfirm();
+        this.interactCooldownTicks = 12;
+        return;
+      }
+      if (this.settingsModal.isOpen()) {
+        this.settingsModal.close();
+        this.audio.playUiConfirm();
+        this.interactCooldownTicks = 12;
+        return;
+      }
+      if (!paused) {
+        this.hud.setControlsLegendOpen(false);
+        this.openSettingsModal();
+      }
+      return;
+    }
+
+    if (worldMapPressed) {
+      if (this.worldMapModal.isOpen()) {
+        this.worldMapModal.close();
+        this.audio.playUiConfirm();
+        this.interactCooldownTicks = 12;
+      } else if (!paused) {
+        this.openWorldMapModal();
+      }
+      return;
+    }
+
+    if (equipmentMenuPressed) {
+      if (this.equipmentModal.isOpen()) {
+        this.equipmentModal.close();
+        this.audio.playUiConfirm();
+        this.interactCooldownTicks = 12;
+      } else if (!paused) {
+        this.openEquipmentModal();
+      }
+      return;
+    }
+
+    if (paused) return;
+
+    if (frame.justPressed.astrolabe_tier) {
+      this.handleCycleAstrolabeTier();
+    }
+
+    if (this.isDebugMode && this.debugSkyKey && Phaser.Input.Keyboard.JustDown(this.debugSkyKey)) {
+      this.skyAlert = cycleSkyStageDebug(this.skyAlert);
+      this.audio.setSkyAmbience(this.skyAlert.stage);
+      const label =
+        this.skyAlert.stage === 'grace'
+          ? '은총 — 고요한 하늘'
+          : this.skyAlert.stage === 'gaze'
+            ? '응시의 식 — 전도성 폭우'
+            : '가지치기의 천벌 — 열선 집속 경보';
+      this.hud.showToast(
+        '천공 경계 전환',
+        label,
+        this.skyAlert.stage === 'pruning' ? 'crimson' : this.skyAlert.stage === 'gaze' ? 'cyan' : 'gold',
+      );
+      this.saveCurrentProgress();
+    }
+  }
+
+  private processRoomInteractAndLift(frame: InputFrameSnapshot): void {
+    if (frame.justPressed.move_up) this.pendingLiftUpJustPressed = true;
+    if (frame.justPressed.move_down) this.pendingLiftDownJustPressed = true;
+
+    if (!frame.justPressed.interact || this.interactCooldownTicks > 0) return;
+
+    if (this.isNearDroppedResidue()) {
+      this.reclaimDroppedResidue();
+      this.interactCooldownTicks = 12;
+      return;
+    }
+
+    if (this.loadedRoom?.liftController && this.lastLiftSnapshot?.playerOnCage) {
+      this.pendingLiftInteractJustPressed = true;
+      this.interactCooldownTicks = 10;
+      return;
+    }
+
+    const nearest = this.findNearestActiveInteractable();
+    if (nearest) {
+      this.triggerInteractable(nearest);
+      this.interactCooldownTicks = 12;
+      return;
+    }
+
+    if (this.loadedRoom?.liftController && this.lastLiftSnapshot?.promptTextKo) {
+      this.pendingLiftInteractJustPressed = true;
+      this.interactCooldownTicks = 10;
+    }
+  }
+
+  private checkPlayerPlungeClearance(): boolean {
+    const body = this.player.getBody();
+    if (body.blocked.down) return false;
+    const worldBounds = this.physics.world.bounds;
+    if (worldBounds.bottom - body.bottom < 32) return false;
+
+    const solidLayer = this.loadedRoom?.solidLayer;
+    const onewayLayer = this.loadedRoom?.onewayLayer;
+    if (solidLayer || onewayLayer) {
+      const checkY = body.bottom + 30;
+      for (const offsetX of [-10, 0, 10]) {
+        const sTile = solidLayer?.getTileAtWorldXY(body.center.x + offsetX, checkY, true);
+        if (sTile && sTile.collides) {
+          return false;
+        }
+        const oTile = onewayLayer?.getTileAtWorldXY(body.center.x + offsetX, checkY, true);
+        if (oTile && oTile.collides) {
+          return false;
+        }
+      }
+    }
+
+    return true;
+  }
+
   private handleWorldStep(): void {
-    if (this.cleanedUp || !this.loadedRoom || this.isGameplayPaused() || this.isTransitioning || this.hitStopTicks > 0) {
+    if (
+      this.cleanedUp ||
+      !this.loadedRoom ||
+      this.isGameplayPaused() ||
+      this.isTransitioning ||
+      this.hitStopTicks > 0
+    ) {
       return;
     }
 
@@ -550,12 +905,10 @@ export class RoomScene extends Phaser.Scene {
     if (this.interactCooldownTicks > 0) this.interactCooldownTicks -= 1;
     if (this.blockedFeedbackCooldownTicks > 0) this.blockedFeedbackCooldownTicks -= 1;
 
-    // 1. Advance SkyAlert 60Hz clock + slow passive cooling outside combat
     const prevStage = this.skyAlert.stage;
     this.skyAlert = tickSkyAlert(this.skyAlert);
     const inActiveCombat =
-      this.isBossFightActive() ||
-      this.enemies.some((enemy) => enemy.isAlive());
+      this.isBossFightActive() || this.enemies.some((enemy) => enemy.isAlive());
     if (!inActiveCombat && this.skyAlert.heat > 0) {
       this.skyAlert = tickSkyDecay(this.skyAlert, FIXED_DT_SEC, 1.4);
     }
@@ -563,11 +916,12 @@ export class RoomScene extends Phaser.Scene {
       this.audio.setSkyAmbience(this.skyAlert.stage);
     }
 
-    // 2. Advance 60Hz combat simulation (PlayerController + EnemyAI[] + AurielBossAI + HitResolver)
-    this.combatCoordinator.stepTick(this.simTimeSec);
+    this.combatCoordinator.stepTick(this.simTimeSec, {
+      playerProtectedInSanctuary: this.isPlayerInAltarSanctuary(),
+    });
 
-    // 3. Update L08 freight elevator controller when present
-    const playerBody = this.player.sprite.body as Phaser.Physics.Arcade.Body;
+    const playerBody = this.player.getBody();
+    const frame = this.lastInputFrame;
     if (this.loadedRoom.liftController) {
       this.lastLiftSnapshot = this.loadedRoom.liftController.update(
         this.simTimeSec * 1000,
@@ -577,8 +931,8 @@ export class RoomScene extends Phaser.Scene {
           interactJustPressed: this.pendingLiftInteractJustPressed,
           upJustPressed: this.pendingLiftUpJustPressed,
           downJustPressed: this.pendingLiftDownJustPressed,
-          upHeld: Boolean(this.keyW?.isDown || this.keyUp?.isDown),
-          downHeld: Boolean(this.keyS?.isDown || this.keyDown?.isDown),
+          upHeld: frame?.held.move_up ?? false,
+          downHeld: frame?.held.move_down ?? false,
         },
       );
     } else {
@@ -588,7 +942,6 @@ export class RoomScene extends Phaser.Scene {
     this.pendingLiftDownJustPressed = false;
     this.pendingLiftInteractJustPressed = false;
 
-    // 4. Update environmental hazards (electrified puddles, pruning beam, radiation grates, B01 floor rails)
     if (this.hazardController) {
       const playerSnap = this.player.getSnapshot();
       const railSurgeActive = Boolean(this.boss?.isAlive() && this.boss.isRailSurgeActive());
@@ -597,7 +950,7 @@ export class RoomScene extends Phaser.Scene {
         skyAlert: this.skyAlert,
         playerRect: this.player.getHurtbox(),
         playerCenterX: this.player.sprite.x,
-        playerCenterY: this.player.sprite.y,
+        playerCenterY: playerBody.center.y,
         playerRadiationResist: playerSnap.radiationResist,
         playerAlive: this.player.isAlive(),
         astrolabeTier: this.storyState.astrolabeTier,
@@ -625,7 +978,6 @@ export class RoomScene extends Phaser.Scene {
       });
     }
 
-    // 5. Update ShortcutController visual states (doors/portcullises/fog gates)
     this.loadedRoom.shortcutController.update(
       this.simTimeSec * 1000,
       FIXED_DT_MS,
@@ -633,9 +985,22 @@ export class RoomScene extends Phaser.Scene {
       { bossFightActive: this.isBossFightActive() },
     );
 
-    // 6. Compute contextual interactable prompt & check walk-through side doors
     this.currentInteractPrompt = this.resolveCurrentInteractPrompt();
     this.checkSideEdgeDoorWalkthrough(playerBody);
+  }
+
+  private updateBossMusicState(): void {
+    if (!this.boss || !this.boss.isAlive()) return;
+    if (
+      (this.boss.getPhase() === 2 || this.boss.getVeilState().isBroken) &&
+      this.bossMusicPhase < 2
+    ) {
+      this.bossMusicPhase = 2;
+      this.audio.setMusicState('boss_p2_veil_break', 0.5);
+    } else if (this.boss.isEngaged() && this.bossMusicPhase === 0) {
+      this.bossMusicPhase = 1;
+      this.audio.setMusicState('boss_p1', 0.6);
+    }
   }
 
   private hydrateSessionState(): void {
@@ -661,6 +1026,11 @@ export class RoomScene extends Phaser.Scene {
           ? save.relayAnchorRoomId
           : null;
       this.initialHp = save.hp > 0 ? save.hp : undefined;
+      this.playerStats = sanitizeLevelStats(save.stats);
+      this.initialWeaponId = save.equippedWeaponId;
+      this.initialRiteId = save.equippedRiteId;
+      this.unlockedWeapons = [...new Set((save.unlockedWeapons ?? []).filter((id) => WEAPON_IDS_SET.has(id)))];
+      this.unlockedRites = [...new Set((save.unlockedRites ?? []).filter((id) => RITE_IDS_SET.has(id)))];
       this.storyState = hydrateStoryState({
         astrolabeTier: save.astrolabeTier,
         maxUnlockedTier: save.maxUnlockedTier,
@@ -670,6 +1040,9 @@ export class RoomScene extends Phaser.Scene {
           ...save.flags,
           flag_auriel_defeated: Boolean(save.bossDefeated || save.flags.flag_auriel_defeated),
         },
+        defeatedBosses: save.defeatedBosses,
+        endingId: save.endingId,
+        discoveredRooms: save.discoveredRooms,
       });
       this.skyAlert = createSkyAlertState(save.skyHeat);
       this.collectedRelics = [...new Set(save.collectedRelics)];
@@ -681,7 +1054,6 @@ export class RoomScene extends Phaser.Scene {
       return;
     }
 
-    // Fresh journey initialization
     this.initialClassId = this.initData.classId ?? DEFAULT_CLASS_ID;
     this.currentRoomId =
       this.initData.roomId && ROOM_MAP_BY_ID[this.initData.roomId]
@@ -691,6 +1063,11 @@ export class RoomScene extends Phaser.Scene {
     this.checkpointRoomId = DEFAULT_HUB_ROOM_ID;
     this.relayAnchorRoomId = null;
     this.initialHp = undefined;
+    this.playerStats = createInitialLevelStats();
+    this.initialWeaponId = undefined;
+    this.initialRiteId = undefined;
+    this.unlockedWeapons = [];
+    this.unlockedRites = [];
     this.storyState = createStoryState();
     this.skyAlert = createSkyAlertState(0);
     this.collectedRelics = [];
@@ -702,125 +1079,31 @@ export class RoomScene extends Phaser.Scene {
     this.playTimeSec = 0;
   }
 
-  private bindRoomKeys(): void {
-    const kb = this.input.keyboard;
-    if (!kb) return;
-    this.keyE = kb.addKey(Phaser.Input.Keyboard.KeyCodes.E, false);
-    this.keyM = kb.addKey(Phaser.Input.Keyboard.KeyCodes.M, false);
-    this.keyF1 = kb.addKey(Phaser.Input.Keyboard.KeyCodes.F1, false);
-    this.keyN = kb.addKey(Phaser.Input.Keyboard.KeyCodes.N, false);
-    this.keyF2 = kb.addKey(Phaser.Input.Keyboard.KeyCodes.F2, false);
-    this.keyEsc = kb.addKey(Phaser.Input.Keyboard.KeyCodes.ESC, false);
-    this.keyW = kb.addKey(Phaser.Input.Keyboard.KeyCodes.W, false);
-    this.keyS = kb.addKey(Phaser.Input.Keyboard.KeyCodes.S, false);
-    this.keyUp = kb.addKey(Phaser.Input.Keyboard.KeyCodes.UP, false);
-    this.keyDown = kb.addKey(Phaser.Input.Keyboard.KeyCodes.DOWN, false);
-  }
-
-  private pollSceneHotkeys(paused: boolean): void {
-    // Esc fallback to close modals cleanly if Phaser keyboard captured Escape
-    if (this.keyEsc && Phaser.Input.Keyboard.JustDown(this.keyEsc)) {
-      if (this.dialogueOverlay.isOpen()) {
-        this.dialogueOverlay.close();
-        this.interactCooldownTicks = 12;
-        return;
-      }
-      if (this.altarModal.isOpen()) {
-        this.altarModal.close();
-        this.interactCooldownTicks = 12;
-        return;
-      }
-      this.hud.setControlsLegendOpen(false);
+  private ensureClassStarterGearUnlocked(classId: string): void {
+    const cls = CLASS_LIST.find((c) => c.id === classId) ?? CLASS_LIST[0];
+    if (!cls) return;
+    if (!this.unlockedWeapons.includes(cls.startingWeaponId)) {
+      this.unlockedWeapons.push(cls.startingWeaponId);
     }
-
-    if (paused) return;
-
-    // M / F1 — Cycle unlocked Astrolabe diagnostic tiers (or 0..3 under ?debug=1)
-    if (
-      (this.keyM && Phaser.Input.Keyboard.JustDown(this.keyM)) ||
-      (this.keyF1 && Phaser.Input.Keyboard.JustDown(this.keyF1))
-    ) {
-      this.handleCycleAstrolabeTier();
-    }
-
-    // N / F2 — Cycle SkyAlert stage (Grace -> Gaze -> Pruning) for testing & atmosphere
-    if (
-      (this.keyN && Phaser.Input.Keyboard.JustDown(this.keyN)) ||
-      (this.keyF2 && Phaser.Input.Keyboard.JustDown(this.keyF2))
-    ) {
-      this.skyAlert = cycleSkyStageDebug(this.skyAlert);
-      this.audio.setSkyAmbience(this.skyAlert.stage);
-      const label =
-        this.skyAlert.stage === 'grace'
-          ? '은총 — 고요한 하늘'
-          : this.skyAlert.stage === 'gaze'
-            ? '응시의 식 — 전도성 폭우'
-            : '가지치기의 천벌 — 열선 집속 경보';
-      this.hud.showToast(
-        '천공 경계 전환',
-        label,
-        this.skyAlert.stage === 'pruning' ? 'crimson' : this.skyAlert.stage === 'gaze' ? 'cyan' : 'gold',
-      );
-      this.saveCurrentProgress();
-    }
-  }
-
-  private pollInteractAndLiftKeys(): void {
-    const upJust =
-      Boolean(this.keyW && Phaser.Input.Keyboard.JustDown(this.keyW)) ||
-      Boolean(this.keyUp && Phaser.Input.Keyboard.JustDown(this.keyUp));
-    const downJust =
-      Boolean(this.keyS && Phaser.Input.Keyboard.JustDown(this.keyS)) ||
-      Boolean(this.keyDown && Phaser.Input.Keyboard.JustDown(this.keyDown));
-    const eJust = Boolean(this.keyE && Phaser.Input.Keyboard.JustDown(this.keyE));
-
-    if (upJust) this.pendingLiftUpJustPressed = true;
-    if (downJust) this.pendingLiftDownJustPressed = true;
-
-    if (!eJust || this.interactCooldownTicks > 0) return;
-
-    // Priority 1: Reclaim dropped residue in this room
-    if (this.isNearDroppedResidue()) {
-      this.reclaimDroppedResidue();
-      this.interactCooldownTicks = 12;
-      return;
-    }
-
-    // Priority 2: If standing on the L08 lift cage, route [E] to the LiftController
-    if (this.loadedRoom?.liftController && this.lastLiftSnapshot?.playerOnCage) {
-      this.pendingLiftInteractJustPressed = true;
-      this.interactCooldownTicks = 10;
-      return;
-    }
-
-    // Priority 3: Nearest room interactable (NPC, Altar, Relay Anchor, Relic, Tablet, Lever, L07 Console, Door/Gate)
-    const nearest = this.findNearestActiveInteractable();
-    if (nearest) {
-      this.triggerInteractable(nearest);
-      this.interactCooldownTicks = 12;
-      return;
-    }
-
-    // Priority 4: Call L08 lift from a landing platform when not beside a door
-    if (this.loadedRoom?.liftController && this.lastLiftSnapshot?.promptTextKo) {
-      this.pendingLiftInteractJustPressed = true;
-      this.interactCooldownTicks = 10;
+    if (!this.unlockedRites.includes(cls.startingRiteId)) {
+      this.unlockedRites.push(cls.startingRiteId);
     }
   }
 
   private enterRoom(roomId: string, entryDoorId?: string, isInitialEntry = false): void {
     const targetRoomId = ROOM_MAP_BY_ID[roomId] ? roomId : DEFAULT_HUB_ROOM_ID;
-
-    // 1. Cleanly tear down previous room entities & tilemaps
     this.destroyCurrentRoomEntities();
 
-    // 2. Load Tiled room + parallax Lights2D + ShortcutController + optional L08 LiftController
+    this.storyState = recordDiscoveredRoom(this.storyState, targetRoomId);
+
     const room = loadRoom(this, targetRoomId, this.storyState, {
       entryDoorId,
       enableLighting: true,
       renderPropVisuals: true,
       parallax: this.parallax,
       collectedRelics: this.collectedRelics,
+      collectedWeapons: this.unlockedWeapons,
+      collectedRites: this.unlockedRites,
       liftCallbacks: {
         onUnlockFlag: (flagName) => {
           this.handleShortcutFlagUnlocked(flagName);
@@ -842,12 +1125,22 @@ export class RoomScene extends Phaser.Scene {
       },
     });
 
-    // Ensure already-picked S01 black sand tablet does not reappear
-    if (this.storyState.flags.flag_s01_tablet_found) {
-      for (const item of room.interactables) {
-        if (item.kind === 'tablet_pickup') {
-          room.consumeInteractable(item.id);
-        }
+    // Consume already-unlocked items in this room
+    for (const item of room.interactables) {
+      if (item.kind === 'tablet_pickup' && this.storyState.flags.flag_s01_tablet_found) {
+        room.consumeInteractable(item.id);
+      } else if (
+        item.kind === 'weapon_pickup' &&
+        item.weaponId &&
+        this.unlockedWeapons.includes(item.weaponId)
+      ) {
+        room.consumeInteractable(item.id);
+      } else if (
+        item.kind === 'rite_pickup' &&
+        item.riteId &&
+        this.unlockedRites.includes(item.riteId)
+      ) {
+        room.consumeInteractable(item.id);
       }
     }
 
@@ -856,28 +1149,58 @@ export class RoomScene extends Phaser.Scene {
     this.currentDoorId = entryDoorId ?? 'default';
     this.lastLiftSnapshot = null;
     this.lastHazardResult = null;
+    this.bossMusicPhase = 0;
     this.doorTransitionGraceTicks = 32;
 
-    // Resolve deferred B01 death residue coordinates outside fog gate in L05_RELAY_YARD
+    this.parallax.setZone(room.zone);
+    this.audio.setMusicState(this.audio.getZoneMusicTrack(room.zone), 1.0);
+
+    // Resolve deferred boss-arena death residue coordinates outside entrance door
     if (
       this.residueDrop &&
       this.residueDrop.roomId === targetRoomId &&
       (this.residueDrop.x < 0 || this.residueDrop.y < 0)
     ) {
-      const bossGate = room.doors.find((d) => d.doorId === 'boss_gate' || d.targetRoomId === 'B01_WARDEN_ARENA');
+      const targetArenaId = this.deferredBossArenaRoomId;
+      const bossGate = room.doors.find(
+        (d) =>
+          (targetArenaId && d.targetRoomId === targetArenaId) ||
+          d.doorId === 'boss_gate' ||
+          d.objectType === 'boss_fog_gate',
+      );
       const fallback = room.defaultSpawn;
+      const rawDropX = bossGate ? Math.max(96, bossGate.centerX - 88) : fallback.x;
+      const rawDropY = bossGate ? bossGate.bottomY - 28 : fallback.y;
+      const safeDrop = this.snapPointToSafeFloor(room, rawDropX, rawDropY);
       this.residueDrop = {
         ...this.residueDrop,
-        x: bossGate ? Math.max(96, bossGate.centerX - 88) : fallback.x,
-        y: bossGate ? bossGate.bottomY - 28 : fallback.y,
+        x: safeDrop.x,
+        y: safeDrop.y,
       };
+      this.deferredBossArenaRoomId = null;
     }
 
-    // 3. Configure physics bounds, camera bounds & player spawn + colliders
     this.physics.world.setBounds(0, 0, room.widthInPixels, room.heightInPixels);
     this.cameras.main.setBounds(0, 0, room.widthInPixels, room.heightInPixels);
 
-    const spawn = room.getSpawnPoint(entryDoorId);
+    let spawn = room.getSpawnPoint(entryDoorId);
+    const pendingSanctuary = this.pendingSanctuarySpawnKind;
+    this.pendingSanctuarySpawnKind = null;
+    if (pendingSanctuary) {
+      const sanctuaryItem =
+        room.interactables.find((item) => item.kind === pendingSanctuary) ??
+        room.interactables.find((item) => item.kind === 'altar' || item.kind === 'relay_anchor');
+      if (sanctuaryItem) {
+        const safePt = this.snapPointToSafeFloor(room, sanctuaryItem.centerX, sanctuaryItem.bottomY - 18);
+        spawn = {
+          id: sanctuaryItem.id,
+          x: safePt.x,
+          y: safePt.y - 18,
+          floorY: safePt.y + 18,
+        };
+      }
+    }
+
     const facing: 1 | -1 = spawn.x > room.widthInPixels * 0.65 ? -1 : 1;
     this.player.setPosition(spawn.x, spawn.y, facing);
     this.player.setLadderZones(room.ladderRects);
@@ -890,14 +1213,41 @@ export class RoomScene extends Phaser.Scene {
     this.cameras.main.startFollow(this.player.sprite, true, 0.14, 0.14);
     this.cameras.main.centerOn(spawn.x, spawn.y);
 
-    // 4. Spawn room enemies & Auriel boss (if not yet defeated)
+    this.spawnRoomEnemiesAndBoss(room);
+
+    const nearbySanctuary = room.interactables.find(
+      (item) =>
+        (item.kind === 'altar' || item.kind === 'relay_anchor') &&
+        Math.abs(spawn.x - item.centerX) <= 84 &&
+        Math.abs(spawn.floorY - item.bottomY) <= 72,
+    );
+    if (pendingSanctuary || nearbySanctuary) {
+      this.activateAltarSanctuaryBuffer(nearbySanctuary);
+    }
+
+    this.hazardController = new HazardController(this, room);
+    this.residueMarkerGfx = this.add.graphics().setDepth(26);
+
+    const subtitle = ZONE_SUBTITLE_KO[room.zone] ?? room.zone;
+    this.hud.showAreaBanner(room.displayNameKo, subtitle);
+
+    if (!isInitialEntry) {
+      this.cameras.main.fadeIn(220, 10, 9, 14);
+    }
+
+    this.saveCurrentProgress();
+  }
+
+  private spawnRoomEnemiesAndBoss(room: LoadedRoom): void {
     const spawnedEnemies: EnemyAI[] = [];
     let spawnedBoss: AurielBossAI | null = null;
 
     for (const desc of room.enemies) {
       if (desc.isBoss) {
-        if (!this.storyState.flags.flag_auriel_defeated) {
+        if (!isBossDefeated(this.storyState, desc.enemyId)) {
+          const bossDef = BOSS_LIST.find((b) => b.id === desc.enemyId);
           spawnedBoss = new AurielBossAI(this, {
+            bossId: desc.enemyId,
             x: desc.x,
             y: desc.y,
             conduitRails: room.conduitRailRects,
@@ -908,9 +1258,13 @@ export class RoomScene extends Phaser.Scene {
               this.combatCoordinator.notifyFirstAurielVeilBreak();
             },
             onPhase2Start: () => {
+              const title =
+                this.storyState.astrolabeTier >= 2
+                  ? `${bossDef?.techName ?? desc.enemyId} · 제2위상 가동`
+                  : `${bossDef?.mythName ?? desc.enemyId} · 제2위상`;
               this.hud.showToast(
-                this.storyState.astrolabeTier >= 2 ? 'WARDEN-04 · 제2위상 가동' : '아우리엘 · 제2위상',
-                '바닥 황동 도관에 고압 전류가 흐릅니다! [Q] 기도 파동으로 영창을 끊으십시오.',
+                title,
+                '강력한 제2위상 술식이 개방됩니다! [Q] 기도 파동으로 영창을 끊으십시오.',
                 'crimson',
               );
             },
@@ -921,24 +1275,7 @@ export class RoomScene extends Phaser.Scene {
           room.attachActorColliders(asDynamicBodyActor(spawnedBoss.sprite), { attachLift: false });
         }
       } else {
-        const enemy = new EnemyAI(this, {
-          enemyId: desc.enemyId,
-          x: desc.x,
-          y: desc.y,
-          patrolRadiusPx: desc.patrolRadiusPx,
-          vfx: this.vfx,
-          audio: this.audio,
-          depth: 20,
-          onDeath: (enemyRef, residueDrop) => {
-            this.combatCoordinator.notifyEnemyDeath(
-              enemyRef.id,
-              residueDrop,
-              enemyRef.sprite.x,
-              enemyRef.sprite.y,
-            );
-          },
-        });
-        room.attachActorColliders(asDynamicBodyActor(enemy.sprite), { attachLift: false });
+        const enemy = this.createStandardEnemy(room, desc.enemyId, desc.x, desc.y, desc.patrolRadiusPx);
         spawnedEnemies.push(enemy);
       }
     }
@@ -947,20 +1284,50 @@ export class RoomScene extends Phaser.Scene {
     this.boss = spawnedBoss;
     this.combatCoordinator.setEnemies(this.enemies);
     this.combatCoordinator.setBoss(this.boss);
+  }
 
-    // 5. Instantiate HazardController & recoverable residue marker graphics
-    this.hazardController = new HazardController(this, room);
-    this.residueMarkerGfx = this.add.graphics().setDepth(26);
+  private createStandardEnemy(
+    room: LoadedRoom,
+    enemyId: string,
+    x: number,
+    y: number,
+    patrolRadiusPx?: number,
+  ): EnemyAI {
+    const enemy = new EnemyAI(this, {
+      enemyId,
+      x,
+      y,
+      patrolRadiusPx,
+      vfx: this.vfx,
+      audio: this.audio,
+      depth: 20,
+      onDeath: (enemyRef, residueDrop) => {
+        this.combatCoordinator.notifyEnemyDeath(
+          enemyRef.id,
+          residueDrop,
+          enemyRef.sprite.x,
+          enemyRef.sprite.y,
+        );
+      },
+    });
+    room.attachActorColliders(asDynamicBodyActor(enemy.sprite), { attachLift: false });
+    return enemy;
+  }
 
-    // 6. Display Gothic Area Banner & persist progress
-    const subtitle = ZONE_SUBTITLE_KO[room.zone] ?? room.zone;
-    this.hud.showAreaBanner(room.displayNameKo, subtitle);
-
-    if (!isInitialEntry) {
-      this.cameras.main.fadeIn(220, 10, 9, 14);
+  private respawnRoomNonBossEnemies(): void {
+    if (!this.loadedRoom) return;
+    for (const enemy of this.enemies) {
+      enemy.destroy();
     }
-
-    this.saveCurrentProgress();
+    const respawned: EnemyAI[] = [];
+    for (const desc of this.loadedRoom.enemies) {
+      if (desc.isBoss) continue;
+      respawned.push(
+        this.createStandardEnemy(this.loadedRoom, desc.enemyId, desc.x, desc.y, desc.patrolRadiusPx),
+      );
+    }
+    this.enemies = respawned;
+    this.combatCoordinator.setEnemies(this.enemies);
   }
 
   private transitionToRoom(targetRoomId: string, targetDoorId?: string): void {
@@ -1009,6 +1376,8 @@ export class RoomScene extends Phaser.Scene {
       this.loadedRoom.destroy();
       this.loadedRoom = null;
     }
+    this.sanctuaryAltarCenter = null;
+    this.sanctuarySafeActive = false;
   }
 
   private checkSideEdgeDoorWalkthrough(playerBody: Phaser.Physics.Arcade.Body): void {
@@ -1020,20 +1389,35 @@ export class RoomScene extends Phaser.Scene {
 
     const playerRect = this.player.getHurtbox();
     const roomW = this.loadedRoom.widthInPixels;
+    const interiorOnlyDoorIds = new Set([
+      'floor_grate_down',
+      'up_to_road',
+      'drain_hatch',
+      'root_pipe',
+      'up_to_s01',
+      'lift_mid_stop',
+      'belltower_ladder',
+      'drop_to_belltower',
+      'substation_pocket',
+      'south_platform9',
+      'down_lift',
+    ]);
+    const allDoorCenters = this.loadedRoom.doors.map((d) => d.centerX);
+    const minDoorX = allDoorCenters.length > 0 ? Math.min(...allDoorCenters) : 0;
+    const maxDoorX = allDoorCenters.length > 0 ? Math.max(...allDoorCenters) : roomW;
 
     for (const trigger of this.loadedRoom.doorTriggers) {
       const spec = trigger.spec;
       if (spec.objectType !== 'door') continue;
-      // Exclude vertical floor grates / hatches from horizontal auto-walkthrough
-      if (spec.doorId === 'floor_grate_down' || spec.doorId === 'up_to_road' || spec.doorId === 'drain_hatch') {
+      if (spec.doorId && interiorOnlyDoorIds.has(spec.doorId)) {
         continue;
       }
 
-      const isLeftEdge = spec.centerX < roomW * 0.22;
-      const isRightEdge = spec.centerX > roomW * 0.78;
-      if (!isLeftEdge && !isRightEdge) continue;
-      if (isLeftEdge && vx > -40) continue;
-      if (isRightEdge && vx < 40) continue;
+      const isOutermostLeft = spec.centerX < roomW * 0.19 && spec.centerX <= minDoorX + 8;
+      const isOutermostRight = spec.centerX > roomW * 0.81 && spec.centerX >= maxDoorX - 8;
+      if (!isOutermostLeft && !isOutermostRight) continue;
+      if (isOutermostLeft && vx > -40) continue;
+      if (isOutermostRight && vx < 40) continue;
 
       const bounds = trigger.zone.getBounds();
       if (!Phaser.Geom.Intersects.RectangleToRectangle(playerRect, bounds)) continue;
@@ -1089,18 +1473,30 @@ export class RoomScene extends Phaser.Scene {
     if (nearest.kind === 'tablet_pickup' && this.storyState.flags.flag_s01_tablet_found) {
       return null;
     }
+    if (nearest.kind === 'weapon_pickup' && nearest.weaponId && this.unlockedWeapons.includes(nearest.weaponId)) {
+      return null;
+    }
+    if (nearest.kind === 'rite_pickup' && nearest.riteId && this.unlockedRites.includes(nearest.riteId)) {
+      return null;
+    }
     return nearest;
+  }
+
+  private formatPromptWithBoundInteractKey(rawPrompt: string): string {
+    const keyLabel = this.inputManager.getPromptLabel('interact');
+    return rawPrompt.replace(/\[E\]/g, `[${keyLabel}]`);
   }
 
   private resolveCurrentInteractPrompt(): string | null {
     if (!this.loadedRoom) return null;
+    const keyLabel = this.inputManager.getPromptLabel('interact');
 
     if (this.isNearDroppedResidue() && this.residueDrop) {
-      return `[E] 떨어진 잔재 회수 (${this.residueDrop.amount})`;
+      return `[${keyLabel}] 떨어진 잔재 회수 (${this.residueDrop.amount})`;
     }
 
     if (this.lastLiftSnapshot?.playerOnCage && this.lastLiftSnapshot.promptTextKo) {
-      return this.lastLiftSnapshot.promptTextKo;
+      return this.formatPromptWithBoundInteractKey(this.lastLiftSnapshot.promptTextKo);
     }
 
     const nearest = this.findNearestActiveInteractable();
@@ -1112,23 +1508,30 @@ export class RoomScene extends Phaser.Scene {
         const evalRes = this.loadedRoom.shortcutController.evaluateDoor(nearest.door, this.storyState, {
           bossFightActive: this.isBossFightActive(),
         });
-        return evalRes.promptTextKo;
+        return this.formatPromptWithBoundInteractKey(evalRes.promptTextKo);
       }
       if (nearest.kind === 'relic') {
         const name =
           this.storyState.astrolabeTier >= 2
             ? (nearest.techName ?? nearest.labelKo)
             : (nearest.mythName ?? nearest.labelKo);
-        return `[E] ${name} 회수`;
+        return `[${keyLabel}] ${name} 회수`;
+      }
+      if (nearest.kind === 'weapon_pickup' || nearest.kind === 'rite_pickup') {
+        const name =
+          this.storyState.astrolabeTier >= 2
+            ? (nearest.techName ?? nearest.labelKo)
+            : (nearest.mythName ?? nearest.labelKo);
+        return `[${keyLabel}] ${name} 획득`;
       }
       if (nearest.kind === 'shortcut_lever' && this.storyState.flags.flag_z1_lift_unlocked) {
         return '화물 승강기 빗장이 이미 열려 있다';
       }
-      return nearest.promptTextKo;
+      return this.formatPromptWithBoundInteractKey(nearest.promptTextKo);
     }
 
     if (this.lastLiftSnapshot?.promptTextKo) {
-      return this.lastLiftSnapshot.promptTextKo;
+      return this.formatPromptWithBoundInteractKey(this.lastLiftSnapshot.promptTextKo);
     }
 
     return null;
@@ -1141,6 +1544,7 @@ export class RoomScene extends Phaser.Scene {
       case 'npc': {
         const npcId = resolveDialogueNpcId(item.npcId);
         if (!npcId) return;
+        this.audio.playUiConfirm();
         this.dialogueOverlay.openNpcDialogue(npcId, this.storyState, {
           onSpokeNpc: (spokenId) => {
             if (spokenId === 'marcus_ash_friar' && !this.storyState.flags.flag_spoke_marcus_intro) {
@@ -1153,9 +1557,10 @@ export class RoomScene extends Phaser.Scene {
             this.storyState = res.next;
             if (res.unlockedNewTier) {
               this.audio.playTierUnlock();
+              const tierKey = this.inputManager.getPromptLabel('astrolabe_tier');
               this.hud.showToast(
                 '성좌의 진단 Lv.1 해금',
-                '리나가 검은 모래 석판의 광학 렌즈를 장착했습니다. [M] 키로 진단 층위를 전환할 수 있습니다.',
+                `리나가 검은 모래 석판의 광학 렌즈를 장착했습니다. [${tierKey}] 키로 진단 층위를 전환할 수 있습니다.`,
                 'gold',
               );
             }
@@ -1185,6 +1590,56 @@ export class RoomScene extends Phaser.Scene {
         break;
       }
 
+      case 'weapon_pickup': {
+        const weaponId = item.weaponId;
+        if (weaponId && WEAPON_IDS_SET.has(weaponId)) {
+          if (!this.unlockedWeapons.includes(weaponId)) {
+            this.unlockedWeapons.push(weaponId);
+          }
+          this.loadedRoom.consumeInteractable(item.id);
+          const names = WEAPON_NAME_MAP.get(weaponId);
+          const displayName = names
+            ? this.storyState.astrolabeTier >= 2
+              ? names.techName
+              : names.mythName
+            : item.labelKo;
+          this.audio.playTierUnlock();
+          this.vfx.triggerParryRing(item.centerX, item.bottomY - 24);
+          this.hud.showToast(
+            `무장 획득 — ${displayName}`,
+            `[${this.inputManager.getPromptLabel('equipment_menu')}] 장비창이나 접지 제단에서 장착할 수 있습니다.`,
+            'gold',
+          );
+          this.saveCurrentProgress();
+        }
+        break;
+      }
+
+      case 'rite_pickup': {
+        const riteId = item.riteId;
+        if (riteId && RITE_IDS_SET.has(riteId)) {
+          if (!this.unlockedRites.includes(riteId)) {
+            this.unlockedRites.push(riteId);
+          }
+          this.loadedRoom.consumeInteractable(item.id);
+          const names = RITE_NAME_MAP.get(riteId);
+          const displayName = names
+            ? this.storyState.astrolabeTier >= 2
+              ? names.techName
+              : names.mythName
+            : item.labelKo;
+          this.audio.playTierUnlock();
+          this.vfx.triggerParryRing(item.centerX, item.bottomY - 24);
+          this.hud.showToast(
+            `기도·비술 해금 — ${displayName}`,
+            `[${this.inputManager.getPromptLabel('equipment_menu')}] 장비창이나 접지 제단에서 교체할 수 있습니다.`,
+            'cyan',
+          );
+          this.saveCurrentProgress();
+        }
+        break;
+      }
+
       case 'relic': {
         const relicId = item.relicId;
         if (relicId && !this.collectedRelics.includes(relicId)) {
@@ -1200,7 +1655,7 @@ export class RoomScene extends Phaser.Scene {
           this.vfx.triggerParryRing(item.centerX, item.bottomY - 24);
           this.hud.showToast(
             `성좌의 부품 획득 — ${displayName}`,
-            '접지 제단(H01 / L04)의 4×4 성좌 회로판에 장착해 전투 능력을 강화할 수 있습니다.',
+            '접지 제단의 4×4 성좌 회로판에 장착해 전투 능력을 강화할 수 있습니다.',
             this.storyState.astrolabeTier >= 2 ? 'cyan' : 'gold',
           );
           this.saveCurrentProgress();
@@ -1213,61 +1668,13 @@ export class RoomScene extends Phaser.Scene {
         const mode = item.kind === 'relay_anchor' ? 'relay' : 'grounding';
         if (mode === 'grounding') {
           this.checkpointRoomId = this.currentRoomId;
-          // Grounding station replaces temporary emergency relay anchor
           this.relayAnchorRoomId = null;
         } else {
           this.relayAnchorRoomId = this.currentRoomId;
         }
         this.saveCurrentProgress();
         this.audio.playBellToll(mode === 'relay' ? 1.15 : 0.95);
-
-        const snap = this.player.getSnapshot();
-        this.altarModal.open(mode, {
-          roomId: this.currentRoomId,
-          roomDisplayNameKo: this.loadedRoom.displayNameKo,
-          currentClassId: snap.classId,
-          storyState: this.storyState,
-          collectedRelics: this.collectedRelics,
-          initialRelicPlacements: this.relicPlacements,
-          initialWires: this.circuitWires,
-          onRest: () => {
-            this.player.restAtAltar();
-            this.skyAlert = createSkyAlertState(0);
-            this.audio.setSkyAmbience('grace');
-            this.audio.playBellToll(1.0);
-            this.hud.showToast(
-              mode === 'relay' ? '비상 릴레이 앵커 동기화' : '접지 제단 휴식 완료',
-              '체력·성수·기력이 모두 회복되었으며 하늘의 경계가 가라앉았습니다.',
-              mode === 'relay' ? 'cyan' : 'gold',
-            );
-            this.saveCurrentProgress();
-          },
-          onSelectClass:
-            this.currentRoomId === DEFAULT_HUB_ROOM_ID
-              ? (classId) => {
-                  this.player.switchClass(classId);
-                  this.player.setCombatModifiers(this.combatModifiers);
-                  this.audio.playBellToll(1.1);
-                  this.hud.showToast(
-                    '출신 직군 변경',
-                    `${this.player.getSnapshot().classNameKo} 무장으로 전환했습니다.`,
-                    'gold',
-                  );
-                  this.saveCurrentProgress();
-                }
-              : undefined,
-          onCircuitChange: (placements, wires, solvedEffects) => {
-            this.relicPlacements = placements.map((p) => ({ ...p }));
-            this.circuitWires = wires.map((w) => ({ ...w }));
-            persistStoredWires(this.circuitWires);
-            this.combatModifiers = extractCombatModifiers(solvedEffects);
-            this.player.setCombatModifiers(this.combatModifiers);
-            this.saveCurrentProgress();
-          },
-          onClose: () => {
-            this.interactCooldownTicks = 12;
-          },
-        });
+        this.openAltarModal(mode);
         break;
       }
 
@@ -1284,6 +1691,7 @@ export class RoomScene extends Phaser.Scene {
 
       case 'l07_console': {
         this.pendingVictoryChoice = null;
+        this.audio.playUiConfirm();
         this.dialogueOverlay.openL07ControlAltar(this.storyState, {
           onL07Choice: (choice) => {
             const res = applyL07AltarChoice(this.storyState, choice);
@@ -1326,6 +1734,210 @@ export class RoomScene extends Phaser.Scene {
     }
   }
 
+  private openAltarModal(mode: 'grounding' | 'relay', initialTab?: AltarTabId): void {
+    if (!this.loadedRoom) return;
+    const snap = this.player.getSnapshot();
+    this.altarModal.open(mode, {
+      roomId: this.currentRoomId,
+      roomDisplayNameKo: this.loadedRoom.displayNameKo,
+      currentClassId: snap.classId,
+      storyState: this.storyState,
+      collectedRelics: this.collectedRelics,
+      initialRelicPlacements: this.relicPlacements,
+      initialWires: this.circuitWires,
+      initialTab,
+      playerStats: this.playerStats,
+      residueCount: this.residueCount,
+      unlockedWeapons: this.unlockedWeapons,
+      unlockedRites: this.unlockedRites,
+      equippedWeaponId: snap.weaponId,
+      equippedRiteId: snap.riteId,
+      discoveredRooms: this.storyState.discoveredRooms,
+      inBossFight: this.isBossFightActive(),
+      onRest: () => {
+        this.player.restAtAltar();
+        this.skyAlert = createSkyAlertState(0);
+        this.audio.setSkyAmbience('grace');
+        this.audio.playBellToll(1.0);
+        this.respawnRoomNonBossEnemies();
+        this.activateAltarSanctuaryBuffer();
+        this.hud.showToast(
+          mode === 'relay' ? '비상 릴레이 앵커 동기화' : '접지 제단 휴식 완료',
+          '체력·성수·기력이 모두 회복되고 구역의 적들이 다시 자리잡았습니다.',
+          mode === 'relay' ? 'cyan' : 'gold',
+        );
+        this.saveCurrentProgress();
+      },
+      onSelectClass:
+        this.currentRoomId === DEFAULT_HUB_ROOM_ID
+          ? (classId) => {
+              this.player.switchClass(classId);
+              this.player.setCombatModifiers(this.combatModifiers);
+              this.ensureClassStarterGearUnlocked(classId);
+              this.audio.playEquipSwap();
+              this.audio.playBellToll(1.1);
+              this.hud.showToast(
+                '출신 직군 변경',
+                `${this.player.getSnapshot().classNameKo} 무장으로 전환했습니다.`,
+                'gold',
+              );
+              this.saveCurrentProgress();
+            }
+          : undefined,
+      onLevelUp: (attr: LevelAttribute) => {
+        const res = applyLevelUp(this.playerStats, attr, this.residueCount);
+        if (!res.ok) return;
+        this.playerStats = res.nextStats;
+        this.residueCount = res.nextResidue;
+        this.player.applyLevelStats(this.playerStats);
+        this.audio.playLevelUp();
+        this.saveCurrentProgress();
+        return { stats: this.playerStats, residueCount: this.residueCount };
+      },
+      onEquipWeapon: (weaponId) => {
+        if (!this.unlockedWeapons.includes(weaponId)) return;
+        if (this.player.equipWeapon(weaponId)) {
+          this.audio.playEquipSwap();
+          this.saveCurrentProgress();
+        }
+      },
+      onEquipRite: (riteId) => {
+        if (!this.unlockedRites.includes(riteId)) return;
+        if (this.player.equipRite(riteId)) {
+          this.audio.playEquipSwap();
+          this.saveCurrentProgress();
+        }
+      },
+      onFastTravel: (targetRoomId) => {
+        this.performFastTravel(targetRoomId);
+      },
+      onCircuitChange: (placements, wires, solvedEffects) => {
+        this.relicPlacements = placements.map((p) => ({ ...p }));
+        this.circuitWires = wires.map((w) => ({ ...w }));
+        persistStoredWires(this.circuitWires);
+        this.combatModifiers = extractCombatModifiers(solvedEffects);
+        this.player.setCombatModifiers(this.combatModifiers);
+        this.audio.playUiConfirm();
+        this.saveCurrentProgress();
+      },
+      onClose: () => {
+        this.interactCooldownTicks = 12;
+      },
+    });
+  }
+
+  private openWorldMapModal(): void {
+    if (!this.loadedRoom) return;
+    if (this.dialogueOverlay.isOpen() || this.altarModal.isOpen() || this.deathOverlayVisible || this.victoryOverlayVisible) {
+      return;
+    }
+    this.audio.playUiConfirm();
+    this.worldMapModal.open({
+      currentRoomId: this.currentRoomId,
+      discoveredRooms: this.storyState.discoveredRooms,
+      defeatedBosses: this.storyState.defeatedBosses,
+      inBossFight: this.isBossFightActive(),
+      storyState: this.storyState,
+      onFastTravel: (targetRoomId) => {
+        this.performFastTravel(targetRoomId);
+      },
+      onClose: () => {
+        this.interactCooldownTicks = 12;
+      },
+    });
+  }
+
+  private openEquipmentModal(): void {
+    if (!this.loadedRoom) return;
+    if (this.dialogueOverlay.isOpen() || this.altarModal.isOpen() || this.deathOverlayVisible || this.victoryOverlayVisible) {
+      return;
+    }
+    const snap = this.player.getSnapshot();
+    this.audio.playUiConfirm();
+    this.equipmentModal.open({
+      classId: snap.classId,
+      stats: this.playerStats,
+      unlockedWeapons: this.unlockedWeapons,
+      unlockedRites: this.unlockedRites,
+      equippedWeaponId: snap.weaponId,
+      equippedRiteId: snap.riteId,
+      astrolabeTier: this.storyState.astrolabeTier,
+      onEquipWeapon: (weaponId) => {
+        if (!this.unlockedWeapons.includes(weaponId)) return;
+        if (this.player.equipWeapon(weaponId)) {
+          this.audio.playEquipSwap();
+          this.saveCurrentProgress();
+        }
+      },
+      onEquipRite: (riteId) => {
+        if (!this.unlockedRites.includes(riteId)) return;
+        if (this.player.equipRite(riteId)) {
+          this.audio.playEquipSwap();
+          this.saveCurrentProgress();
+        }
+      },
+      onClose: () => {
+        this.interactCooldownTicks = 12;
+      },
+    });
+  }
+
+  private openSettingsModal(): void {
+    this.audio.playUiConfirm();
+    this.settingsModal.open({
+      bindings: this.inputManager.getBindings(),
+      muted: this.audio.isMuted(),
+      masterVolume: this.audio.getMasterVolume(),
+      reduceShake: this.reduceShake,
+      onRebind: (action: GameAction, src) => {
+        const next = this.inputManager.setBinding(action, src);
+        this.audio.playUiConfirm();
+        return next;
+      },
+      onResetBindings: () => {
+        const next = this.inputManager.resetBindings();
+        this.audio.playUiConfirm();
+        return next;
+      },
+      onToggleMute: () => {
+        const nextMuted = this.audio.toggleMute();
+        this.audio.playUiConfirm();
+        return nextMuted;
+      },
+      onVolumeChange: (v) => {
+        this.audio.setMasterVolume(v);
+      },
+      onToggleReduceShake: (reduce) => {
+        this.reduceShake = reduce;
+        saveReduceShake(reduce);
+        this.vfx.setReduceShake(reduce);
+        this.parallax.setReduceShake(reduce);
+        this.audio.playUiConfirm();
+      },
+      onReturnToTitle: () => {
+        this.audio.playUiConfirm();
+        this.saveCurrentProgress();
+        this.scene.start('TitleClassSelectScene');
+      },
+      onClose: () => {
+        this.interactCooldownTicks = 12;
+      },
+    });
+  }
+
+  private performFastTravel(targetRoomId: string): void {
+    if (this.isBossFightActive()) {
+      this.hud.showToast('이동 불가', '보스 전투 중에는 빠른 이동할 수 없습니다.', 'crimson');
+      return;
+    }
+    if (!ROOM_MAP_BY_ID[targetRoomId] || targetRoomId === this.currentRoomId) return;
+    if (this.altarModal.isOpen()) this.altarModal.close();
+    if (this.worldMapModal.isOpen()) this.worldMapModal.close();
+    this.pendingSanctuarySpawnKind = 'altar';
+    this.audio.playFastTravel();
+    this.transitionToRoom(targetRoomId, 'default');
+  }
+
   private showL07VictoryBanner(choice: L07BranchChoice): void {
     const summary =
       choice === 'seal'
@@ -1342,17 +1954,42 @@ export class RoomScene extends Phaser.Scene {
     );
   }
 
-  private handleShortcutFlagUnlocked(flagName: string): void {
-    if (flagName !== 'flag_z1_lift_unlocked') return;
-    if (this.storyState.flags.flag_z1_lift_unlocked) return;
-
-    this.storyState = unlockZ1Lift(this.storyState);
-    this.audio.playBellToll(0.92);
-    this.hud.showToast(
-      '화물 승강기 지름길 개통',
-      '화물 승강 수직갱(L08)이 접지 제단(L04)과 종루 마을(H01) 서쪽 승강구로 직통 연결되었습니다!',
-      'gold',
+  private showC01EndingBanner(endingId: CampaignEndingId): void {
+    const titles: Record<CampaignEndingId, string> = {
+      breaking_enclosure: '종막 I · 울타리를 부수는 여명',
+      new_covenant: '종막 II · 새로운 천궁의 언약',
+      gilded_slumber: '종막 III · 황금빛 안식',
+    };
+    const summaries: Record<CampaignEndingId, string> = {
+      breaking_enclosure:
+        '천궁의 궤도 봉인을 해제하고 인간들에게 하늘을 되돌렸습니다. 잿빛 구름 너머로 여명의 빛이 비춥니다.',
+      new_covenant:
+        '남은 시스템과 순례자들의 목소리를 엮어 새로운 공존의 규약을 세웠습니다. 성좌의 종이 다시 울립니다.',
+      gilded_slumber:
+        '망가진 궤도 장막을 다시 깁고 도시를 고요한 잠에 들게 했습니다. 황금빛 황혼이 천궁을 감쌉니다.',
+    };
+    this.victoryOverlayVisible = true;
+    this.hud.showVictoryBanner(
+      summaries[endingId],
+      () => {
+        this.victoryOverlayVisible = false;
+        this.interactCooldownTicks = 12;
+      },
+      titles[endingId],
     );
+  }
+
+  private handleShortcutFlagUnlocked(flagName: string): void {
+    const prev = this.storyState;
+    this.storyState = recordShortcutFlag(this.storyState, flagName);
+    if (this.storyState === prev) return;
+
+    this.audio.playBellToll(0.92);
+    const toastCopy = SHORTCUT_TOAST_KO[flagName] ?? {
+      title: '단축로 개방',
+      body: '새로운 구역 통행 빗장이 열렸습니다.',
+    };
+    this.hud.showToast(toastCopy.title, toastCopy.body, 'gold');
     this.saveCurrentProgress();
   }
 
@@ -1363,26 +2000,103 @@ export class RoomScene extends Phaser.Scene {
       this.audio.playTierUnlock();
       this.hud.showToast(
         '장막 파쇄 · 성좌의 진단 Lv.2 해금',
-        '황금 외피가 부서지며 WARDEN-04의 냉혹한 기계 골격과 청록 텔레메트리가 드러났습니다!',
+        '황금 외피가 부서지며 수호자의 냉혹한 기계 골격과 청록 텔레메트리가 드러났습니다!',
         'cyan',
       );
     }
     this.saveCurrentProgress();
   }
 
-  private handleBossDefeated(residueDrop: number): void {
-    const res = recordAurielDefeated(this.storyState);
+  private handleBossDefeated(bossId: string, residueDrop: number): void {
+    const res = recordBossDefeated(this.storyState, bossId);
     this.storyState = res.next;
     if (residueDrop > 0) {
       this.residueCount += residueDrop;
     }
+
+    const bossDef = BOSS_LIST.find((b) => b.id === bossId);
+    const unlockedNames: string[] = [];
+    if (bossDef) {
+      for (const rewardId of bossDef.rewards) {
+        if (WEAPON_IDS_SET.has(rewardId)) {
+          if (!this.unlockedWeapons.includes(rewardId)) {
+            this.unlockedWeapons.push(rewardId);
+            unlockedNames.push(WEAPON_NAME_MAP.get(rewardId)?.mythName ?? rewardId);
+          }
+          this.loadedRoom?.consumeInteractable(rewardId);
+        } else if (RITE_IDS_SET.has(rewardId)) {
+          if (!this.unlockedRites.includes(rewardId)) {
+            this.unlockedRites.push(rewardId);
+            unlockedNames.push(RITE_NAME_MAP.get(rewardId)?.mythName ?? rewardId);
+          }
+          this.loadedRoom?.consumeInteractable(rewardId);
+        } else if (rewardId === 'record_current_packet_01') {
+          unlockedNames.push(
+            this.storyState.astrolabeTier >= 2
+              ? '신호 패킷 [3일 전 명령]'
+              : '수호천사의 명패 기록',
+          );
+        }
+      }
+    }
+
+    if (bossId === 'golden_shepherd_crown') {
+      this.audio.setMusicState('victory', 0.8);
+      this.saveCurrentProgress();
+      this.dialogueOverlay.openC01EndingChoice(this.storyState, {
+        onChooseEnding: (endingId) => {
+          this.storyState = recordEnding(this.storyState, endingId);
+          this.saveCurrentProgress();
+          return this.storyState;
+        },
+        onClose: () => {
+          this.interactCooldownTicks = 12;
+          if (this.storyState.endingId) {
+            this.showC01EndingBanner(this.storyState.endingId);
+          }
+        },
+      });
+      return;
+    }
+
     this.audio.playBellToll(0.7);
+    if (this.loadedRoom) {
+      this.audio.setMusicState(this.audio.getZoneMusicTrack(this.loadedRoom.zone), 1.5);
+    }
+
+    const bossTitle = bossDef?.mythName ?? bossId;
+    const remaining = getRemainingCharterGuardians(this.storyState);
+    const rewardSuffix =
+      unlockedNames.length > 0 ? ` 새 무장 [${unlockedNames.join(', ')}] 획득!` : '';
+    const mandateSuffix =
+      this.storyState.flags.flag_charter_mandates_ready
+        ? ' 네 봉인 수호자가 모두 쓰러져 백탑의 성채 문이 열렸습니다!'
+        : ` (남은 봉인 수호자 ${remaining.length}위)`;
+
     this.hud.showToast(
-      '수호천사 아우리엘 격파',
-      `중계 권선(Relay Spool)과 잔재 ${residueDrop}을 획득했습니다. 동쪽 성문 내실(L07)이 열립니다.`,
+      `${bossTitle} 격파`,
+      `잔재 ${residueDrop}을 획득했습니다.${rewardSuffix}${mandateSuffix}`,
       'cyan',
     );
     this.saveCurrentProgress();
+  }
+
+  private findUnlockedBossExitDoor(): DoorGateSpec | undefined {
+    const room = this.loadedRoom;
+    if (!room || room.doors.length === 0) return undefined;
+
+    const passableDoors = room.doors.filter((door) => {
+      if (!door.targetRoomId) return false;
+      const evalRes = room.shortcutController.evaluateDoor(door, this.storyState, {
+        bossFightActive: false,
+      });
+      return evalRes.passable;
+    });
+
+    const unconditionalEntrance = passableDoors.find(
+      (door) => !door.requiredFlag && !door.requiredAbility,
+    );
+    return unconditionalEntrance ?? passableDoors[0] ?? room.doors[0];
   }
 
   private handlePlayerDeath(): void {
@@ -1390,22 +2104,29 @@ export class RoomScene extends Phaser.Scene {
     this.deathOverlayVisible = true;
     this.hitStopTicks = 0;
 
-    // Drop carried residue: outside B01 fog gate (in L05_RELAY_YARD) if dying to Auriel, else at death spot
+    const isBossRoom = Boolean(this.boss && this.boss.isAlive());
+    const exitDoor = isBossRoom ? this.findUnlockedBossExitDoor() : undefined;
+
     if (this.residueCount > 0) {
       const amount = this.residueCount;
       this.residueCount = 0;
-      if (this.currentRoomId === 'B01_WARDEN_ARENA') {
+      if (exitDoor && exitDoor.targetRoomId) {
+        this.deferredBossArenaRoomId = this.currentRoomId;
         this.residueDrop = {
-          roomId: 'L05_RELAY_YARD',
+          roomId: exitDoor.targetRoomId,
           x: -1,
           y: -1,
           amount,
         };
       } else {
+        this.deferredBossArenaRoomId = null;
+        const safePos = this.loadedRoom
+          ? this.snapPointToSafeFloor(this.loadedRoom, this.player.sprite.x, this.player.sprite.y)
+          : { x: Math.round(this.player.sprite.x), y: Math.round(this.player.sprite.y) };
         this.residueDrop = {
           roomId: this.currentRoomId,
-          x: Math.round(this.player.sprite.x),
-          y: Math.round(this.player.sprite.y),
+          x: safePos.x,
+          y: safePos.y,
           amount,
         };
       }
@@ -1415,12 +2136,11 @@ export class RoomScene extends Phaser.Scene {
     this.saveCurrentProgress();
 
     const respawnTarget = this.relayAnchorRoomId ?? this.checkpointRoomId;
-    const respawnSub =
-      this.currentRoomId === 'B01_WARDEN_ARENA'
-        ? '떨어진 잔재는 성문 앞 안뜰(L05) 안개문 앞에 남았습니다.'
-        : respawnTarget === 'L05_RELAY_YARD'
-          ? '성문 앞 안뜰의 비상 릴레이 앵커에서 다시 일어납니다.'
-          : '마지막으로 숨을 고른 접지 제단에서 다시 일어납니다.';
+    const respawnSub = exitDoor
+      ? `떨어진 잔재는 보스 방 입구 바깥(${exitDoor.targetDisplayNameKo}) 안개문 앞에 남았습니다.`
+      : respawnTarget === 'L05_RELAY_YARD'
+        ? '성문 앞 안뜰의 비상 릴레이 앵커에서 다시 일어납니다.'
+        : '마지막으로 숨을 고른 접지 제단에서 다시 일어납니다.';
 
     this.hud.showDeathOverlay(() => {
       this.handleRespawn();
@@ -1431,17 +2151,134 @@ export class RoomScene extends Phaser.Scene {
     this.deathOverlayVisible = false;
     this.interactCooldownTicks = 12;
 
-    const respawnRoomId =
-      this.relayAnchorRoomId && ROOM_MAP_BY_ID[this.relayAnchorRoomId]
-        ? this.relayAnchorRoomId
-        : ROOM_MAP_BY_ID[this.checkpointRoomId]
-          ? this.checkpointRoomId
-          : DEFAULT_HUB_ROOM_ID;
+    const useRelayAnchor = Boolean(this.relayAnchorRoomId && ROOM_MAP_BY_ID[this.relayAnchorRoomId]);
+    const respawnRoomId = useRelayAnchor
+      ? this.relayAnchorRoomId!
+      : ROOM_MAP_BY_ID[this.checkpointRoomId]
+        ? this.checkpointRoomId
+        : DEFAULT_HUB_ROOM_ID;
 
+    this.pendingSanctuarySpawnKind = useRelayAnchor ? 'relay_anchor' : 'altar';
     this.player.restAtAltar();
     this.skyAlert = createSkyAlertState(0);
     this.audio.setSkyAmbience('grace');
     this.enterRoom(respawnRoomId, 'default', false);
+  }
+
+  private activateAltarSanctuaryBuffer(anchor?: InteractablePoint): void {
+    if (!this.loadedRoom) return;
+    const resolved =
+      anchor ??
+      this.loadedRoom.interactables
+        .filter((item) => item.kind === 'altar' || item.kind === 'relay_anchor')
+        .sort(
+          (a, b) =>
+            Math.hypot(a.centerX - this.player.sprite.x, a.bottomY - this.player.sprite.y) -
+            Math.hypot(b.centerX - this.player.sprite.x, b.bottomY - this.player.sprite.y),
+        )[0];
+    if (!resolved) {
+      this.sanctuaryAltarCenter = null;
+      this.sanctuarySafeActive = false;
+      return;
+    }
+    this.sanctuaryAltarCenter = { x: resolved.centerX, y: resolved.bottomY };
+    this.sanctuarySafeActive = true;
+  }
+
+  private isPlayerInAltarSanctuary(): boolean {
+    if (!this.sanctuarySafeActive || !this.sanctuaryAltarCenter) return false;
+    const snap = this.player.getSnapshot();
+    const frame = this.lastInputFrame;
+    const initiatedAttack = Boolean(
+      this.player.getActiveMeleeAttack() !== null ||
+        this.player.getActiveProjectiles().length > 0 ||
+        snap.isChargingHeavy ||
+        snap.isPlunging ||
+        frame?.justPressed.light_attack ||
+        frame?.justPressed.heavy_attack ||
+        frame?.justPressed.rite ||
+        frame?.lmbTapReleased ||
+        frame?.lmbChargeStarted ||
+        frame?.lmbChargeReleased,
+    );
+    if (initiatedAttack) {
+      this.sanctuarySafeActive = false;
+      return false;
+    }
+    const leftPlinth =
+      Math.abs(this.player.sprite.x - this.sanctuaryAltarCenter.x) > 84 ||
+      Math.abs(this.player.sprite.y - this.sanctuaryAltarCenter.y) > 72;
+    if (leftPlinth) {
+      this.sanctuarySafeActive = false;
+      return false;
+    }
+    return true;
+  }
+
+  private snapPointToSafeFloor(
+    room: LoadedRoom,
+    rawX: number,
+    rawY: number,
+  ): { readonly x: number; readonly y: number } {
+    const solid = room.solidLayer;
+    const tileW = room.tileSize || 32;
+    const cols = solid.layer.width;
+    const rows = solid.layer.height;
+
+    const isXBlocked = (worldX: number, floorY: number): boolean => {
+      if (room.liftShaft) {
+        const sx = room.liftShaft.x;
+        const sr = sx + room.liftShaft.width;
+        if (worldX >= sx - 8 && worldX <= sr + 8) {
+          return true;
+        }
+      }
+      for (const rad of room.radiationZones) {
+        if (
+          worldX >= rad.x - 10 &&
+          worldX <= rad.x + rad.width + 10 &&
+          Math.abs(floorY - rad.tileY * tileW) <= tileW * 2
+        ) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    let bestX = Math.round(Phaser.Math.Clamp(rawX, tileW, room.widthInPixels - tileW));
+    let bestY = Math.round(Phaser.Math.Clamp(rawY, tileW, room.heightInPixels - tileW));
+    let bestDist = Number.POSITIVE_INFINITY;
+
+    for (let col = 1; col < cols - 1; col += 1) {
+      for (let row = 2; row < rows; row += 1) {
+        const tile = solid.getTileAt(col, row);
+        if (!tile || !tile.collides) continue;
+        const above1 = solid.getTileAt(col, row - 1);
+        const above2 = solid.getTileAt(col, row - 2);
+        if ((above1 && above1.collides) || (above2 && above2.collides)) continue;
+
+        const floorY = tile.pixelY;
+        const candX = Math.round(tile.getCenterX());
+        if (isXBlocked(candX, floorY)) continue;
+
+        const candY = Math.round(floorY - 18);
+        const dist = Math.hypot(candX - rawX, candY - rawY);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestX = candX;
+          bestY = candY;
+        }
+      }
+    }
+
+    if (!Number.isFinite(bestDist)) {
+      return {
+        x: Math.round(room.defaultSpawn.x),
+        y: Math.round(room.defaultSpawn.floorY - 18),
+      };
+    }
+
+    return { x: bestX, y: bestY };
   }
 
   private handleCycleAstrolabeTier(): void {
@@ -1564,16 +2401,22 @@ export class RoomScene extends Phaser.Scene {
     return (
       this.dialogueOverlay.isOpen() ||
       this.altarModal.isOpen() ||
+      this.worldMapModal.isOpen() ||
+      this.equipmentModal.isOpen() ||
+      this.settingsModal.isOpen() ||
       this.deathOverlayVisible ||
       this.victoryOverlayVisible
     );
   }
 
-  private getActiveModalKind(): RoomE2eStateSnapshot['activeModal'] {
+  private getActiveModalKind(): ActiveModalKind {
     if (this.deathOverlayVisible) return 'death';
     if (this.victoryOverlayVisible) return 'victory';
     if (this.dialogueOverlay.isOpen()) return 'dialogue';
     if (this.altarModal.isOpen()) return 'altar';
+    if (this.worldMapModal.isOpen()) return 'world_map';
+    if (this.equipmentModal.isOpen()) return 'equipment';
+    if (this.settingsModal.isOpen()) return 'settings';
     return 'none';
   }
 
@@ -1600,6 +2443,14 @@ export class RoomScene extends Phaser.Scene {
       residueCount: this.residueCount,
       bossDefeated: this.storyState.flags.flag_auriel_defeated,
       playTimeSec: Math.round(this.playTimeSec),
+      equippedWeaponId: snap?.weaponId,
+      equippedRiteId: snap?.riteId,
+      unlockedWeapons: [...this.unlockedWeapons],
+      unlockedRites: [...this.unlockedRites],
+      stats: { ...this.playerStats },
+      discoveredRooms: [...this.storyState.discoveredRooms],
+      defeatedBosses: [...this.storyState.defeatedBosses],
+      endingId: this.storyState.endingId,
     });
     this.saveRepo.save(data);
   }
@@ -1608,6 +2459,7 @@ export class RoomScene extends Phaser.Scene {
     if (!this.loadedRoom) return;
     const snap: PlayerSnapshot = this.player.getSnapshot();
     const tier = this.storyState.astrolabeTier;
+    const level = getLevelFromStats(this.playerStats);
 
     let bossHud: HudBossSnapshot | null = null;
     if (this.boss && this.boss.isAlive()) {
@@ -1629,9 +2481,30 @@ export class RoomScene extends Phaser.Scene {
       };
     }
 
+    const paused = this.isGameplayPaused();
+    const riposteTarget = !paused ? this.combatCoordinator.findRiposteTarget(88) : null;
+    const ripostePrompt = riposteTarget
+      ? `[${this.inputManager.getPromptLabel('light_attack')}] 치명타 (Riposte)`
+      : null;
+
+    const promptLabels: Partial<Record<GameAction, string>> = {
+      light_attack: this.inputManager.getPromptLabel('light_attack'),
+      heavy_attack: this.inputManager.getPromptLabel('heavy_attack'),
+      guard_parry: this.inputManager.getPromptLabel('guard_parry'),
+      dodge: this.inputManager.getPromptLabel('dodge'),
+      rite: this.inputManager.getPromptLabel('rite'),
+      heal: this.inputManager.getPromptLabel('heal'),
+      interact: this.inputManager.getPromptLabel('interact'),
+      world_map: this.inputManager.getPromptLabel('world_map'),
+      equipment_menu: this.inputManager.getPromptLabel('equipment_menu'),
+      astrolabe_tier: this.inputManager.getPromptLabel('astrolabe_tier'),
+      pause: this.inputManager.getPromptLabel('pause'),
+    };
+
     const hudSnapshot: HudSnapshot = {
       classId: snap.classId,
       classNameKo: snap.classNameKo,
+      level,
       weaponId: snap.weaponId,
       weaponNameKo: tier >= 2 ? snap.weaponTechName : snap.weaponMythName,
       hp: snap.hp,
@@ -1660,9 +2533,12 @@ export class RoomScene extends Phaser.Scene {
       orbitalBeamTelegraphRatio:
         this.lastHazardResult?.orbitalBeamTelegraphRatio ?? getBeamTelegraphRatio(this.skyAlert),
       orbitalBeamActive: this.lastHazardResult?.orbitalBeamActive ?? this.skyAlert.orbitalBeamActive,
-      interactPrompt: this.isGameplayPaused() ? null : this.currentInteractPrompt,
+      interactPrompt: paused ? null : this.currentInteractPrompt,
+      ripostePrompt,
       boss: bossHud,
       audioMuted: this.audio.isMuted(),
+      activeDevice: this.currentActiveDevice,
+      promptLabels,
     };
 
     this.hud.update(hudSnapshot);
@@ -1673,13 +2549,39 @@ export class RoomScene extends Phaser.Scene {
     const snap = this.player.getSnapshot();
     const tier = this.storyState.astrolabeTier;
     const bossHud = this.boss && this.boss.isAlive() ? this.boss.getBossHudState(tier) : null;
+    const enemyCount = this.combatCoordinator.getAliveEnemyCount();
+    const level = getLevelFromStats(this.playerStats);
 
     const state: RoomE2eStateSnapshot = Object.freeze({
       scene: ROOM_SCENE_KEY,
       simulationTick: this.simTick,
       roomId: this.currentRoomId,
       roomDisplayNameKo: this.loadedRoom.displayNameKo,
+      zone: this.loadedRoom.zone,
       classId: snap.classId,
+      hp: snap.hp,
+      maxHp: snap.maxHp,
+      stamina: snap.stamina,
+      maxStamina: snap.maxStamina,
+      level,
+      stats: Object.freeze({ ...this.playerStats }),
+      equippedWeaponId: snap.weaponId,
+      equippedRiteId: snap.riteId,
+      unlockedWeapons: Object.freeze([...this.unlockedWeapons]),
+      unlockedRites: Object.freeze([...this.unlockedRites]),
+      discoveredRooms: Object.freeze([...this.storyState.discoveredRooms]),
+      defeatedBosses: Object.freeze([...this.storyState.defeatedBosses]),
+      endingId: this.storyState.endingId,
+      activeDevice: this.currentActiveDevice,
+      comboStep: snap.comboStep,
+      lastAttackKind: snap.lastAttackKind,
+      bossHp: bossHud ? bossHud.hp : 0,
+      bossVeil: bossHud ? bossHud.veil : 0,
+      bossVeilBroken: bossHud ? bossHud.isVeilBroken : false,
+      enemyCount,
+      astrolabeTier: this.storyState.astrolabeTier,
+      skyAlertStage: this.skyAlert.stage,
+      chaliceCharges: snap.healCharges,
       player: Object.freeze({
         x: Math.round(snap.x),
         y: Math.round(snap.y),
@@ -1707,7 +2609,7 @@ export class RoomScene extends Phaser.Scene {
         beamTelegraphRatio:
           this.lastHazardResult?.orbitalBeamTelegraphRatio ?? getBeamTelegraphRatio(this.skyAlert),
       }),
-      enemiesCount: this.combatCoordinator.getAliveEnemyCount(),
+      enemiesCount: enemyCount,
       boss: bossHud
         ? Object.freeze({
             id: bossHud.id,
@@ -1749,6 +2651,9 @@ export class RoomScene extends Phaser.Scene {
         if (this.cleanedUp || !ROOM_MAP_BY_ID[roomId]) return false;
         if (this.dialogueOverlay.isOpen()) this.dialogueOverlay.close();
         if (this.altarModal.isOpen()) this.altarModal.close();
+        if (this.worldMapModal.isOpen()) this.worldMapModal.close();
+        if (this.equipmentModal.isOpen()) this.equipmentModal.close();
+        if (this.settingsModal.isOpen()) this.settingsModal.close();
         this.deathOverlayVisible = false;
         this.victoryOverlayVisible = false;
         this.hud.hideDeathOverlay();
@@ -1811,7 +2716,7 @@ export class RoomScene extends Phaser.Scene {
           this.publishE2eState();
           return true;
         }
-        this.handleBossDefeated(350);
+        this.handleBossDefeated('auriel_warden_04', 350);
         this.syncHud();
         this.publishE2eState();
         return true;
@@ -1841,11 +2746,17 @@ export class RoomScene extends Phaser.Scene {
       this.detachAutoUnlock = null;
     }
 
+    this.debugSkyKey?.destroy();
+    this.debugSkyKey = undefined;
+    this.inputManager?.destroy();
     this.destroyCurrentRoomEntities();
     this.combatCoordinator?.destroy();
     this.player?.destroy();
     this.dialogueOverlay?.destroy();
     this.altarModal?.destroy();
+    this.worldMapModal?.destroy();
+    this.equipmentModal?.destroy();
+    this.settingsModal?.destroy();
     this.hud?.destroy();
     this.vfx?.destroy();
     this.parallax?.destroy();

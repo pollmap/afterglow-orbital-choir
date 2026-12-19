@@ -188,8 +188,8 @@ runSection('JSON data contracts passed', () => {
   } else {
     try {
       const d = JSON.parse(fs.readFileSync(dialoguesPath, 'utf8'));
-      if (!Array.isArray(d.npcs) || d.npcs.length === 0 || !d.l07AltarChoice) {
-        fail('src/data/dialogue/vs-dialogues.json missing required npcs or l07AltarChoice');
+      if (!Array.isArray(d.npcs) || d.npcs.length < 7 || !d.l07AltarChoice || !d.c01Endings) {
+        fail('src/data/dialogue/vs-dialogues.json missing required 7 npcs, l07AltarChoice, or c01Endings');
       }
     } catch (err) {
       fail(`Invalid src/data/dialogue/vs-dialogues.json: ${err.message}`);
@@ -202,8 +202,8 @@ runSection('JSON data contracts passed', () => {
   } else {
     try {
       const q = JSON.parse(fs.readFileSync(questsPath, 'utf8'));
-      if (!Array.isArray(q.quests) || q.quests.length === 0 || !Array.isArray(q.diegeticTierProgression)) {
-        fail('src/data/quests/vs-quests.json missing required quests or diegeticTierProgression');
+      if (!Array.isArray(q.quests) || q.quests.length < 6 || !Array.isArray(q.diegeticTierProgression) || !Array.isArray(q.endings) || q.endings.length !== 3) {
+        fail('src/data/quests/vs-quests.json missing required quests, diegeticTierProgression, or 3 endings');
       }
     } catch (err) {
       fail(`Invalid src/data/quests/vs-quests.json: ${err.message}`);
@@ -271,8 +271,8 @@ runSection('Antigravity .agents/ frontmatter & 6-agent roster verified', () => {
   return `Verified 6 agents, ${ruleFiles.length} rules, and ${skillFiles.length} skills frontmatter`;
 });
 
-// 6. V4 canon art genuine PNG magic bytes & non-empty check
-runSection('V4 canon artworks verified as genuine PNGs', () => {
+// 6. V4 canon art & ALL public/assets/**/*.png genuine PNG magic bytes + bundled fonts + 17 Tiled maps check
+runSection('V4 canon & production PNG assets verified', () => {
   const pngMagic = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   const v4Arts = walk(path.join(ROOT, 'art/v4_canon')).filter((f) => f.endsWith('.png'));
   if (v4Arts.length < 7) {
@@ -280,11 +280,88 @@ runSection('V4 canon artworks verified as genuine PNGs', () => {
   }
   for (const art of v4Arts) {
     const buf = fs.readFileSync(art);
-    if (buf.length < 8 || !buf.subarray(0, 8).equals(pngMagic)) {
+    if (buf.length < 24 || !buf.subarray(0, 8).equals(pngMagic)) {
       fail(`Invalid or non-PNG file (bad magic bytes): ${path.relative(ROOT, art)}`);
     }
   }
-  return `Verified ${v4Arts.length} genuine PNG artworks in art/v4_canon/`;
+
+  const publicPngs = walk(path.join(ROOT, 'public/assets')).filter((f) => f.endsWith('.png'));
+  if (publicPngs.length < 80) {
+    fail(`Expected >= 80 generated PNG assets under public/assets/, found ${publicPngs.length}`);
+  }
+  for (const pngFile of publicPngs) {
+    const buf = fs.readFileSync(pngFile);
+    if (buf.length < 24 || !buf.subarray(0, 8).equals(pngMagic)) {
+      fail(`Invalid or non-PNG file (bad magic bytes): ${path.relative(ROOT, pngFile)}`);
+    }
+  }
+  return `Verified ${v4Arts.length} canon PNGs + ${publicPngs.length} public/assets PNGs (valid PNG magic bytes)`;
+});
+
+runSection('Bundled gothic fonts verified', () => {
+  const requiredFonts = [
+    'public/assets/fonts/AfterglowGothicSerif.ttf',
+    'public/assets/fonts/AfterglowGothicSans.ttf',
+  ];
+  for (const relFont of requiredFonts) {
+    const full = path.join(ROOT, relFont);
+    if (!fs.existsSync(full)) {
+      fail(`Missing bundled font: ${relFont}`);
+      continue;
+    }
+    const buf = fs.readFileSync(full);
+    if (buf.length < 1024) {
+      fail(`Bundled font looks truncated or empty: ${relFont}`);
+      continue;
+    }
+    const sfnt = buf.subarray(0, 4).toString('hex');
+    const tag = buf.subarray(0, 4).toString('ascii');
+    if (sfnt !== '00010000' && tag !== 'OTTO' && tag !== 'true') {
+      fail(`Invalid SFNT font header in ${relFont}`);
+    }
+  }
+  return `Verified ${requiredFonts.length} locally bundled variable gothic fonts`;
+});
+
+runSection('All 17 Tiled Orthogonal campaign maps verified', () => {
+  const expectedMaps = [
+    'H01.json',
+    'L01.json',
+    'L02.json',
+    'S01.json',
+    'S02.json',
+    'S03.json',
+    'L03.json',
+    'L04.json',
+    'L05.json',
+    'B01.json',
+    'L07.json',
+    'L08.json',
+    'F01.json',
+    'F03.json',
+    'G01.json',
+    'A04.json',
+    'C01.json',
+  ];
+  for (const mapFile of expectedMaps) {
+    const full = path.join(ROOT, 'public/maps', mapFile);
+    if (!fs.existsSync(full)) {
+      fail(`Missing campaign map: public/maps/${mapFile}`);
+      continue;
+    }
+    try {
+      const parsed = JSON.parse(fs.readFileSync(full, 'utf8'));
+      if (parsed.orientation !== 'orthogonal') {
+        fail(`public/maps/${mapFile} orientation must be 'orthogonal'`);
+      }
+      if (parsed.tilesets?.[0]?.name !== 'gothic_stone_32') {
+        fail(`public/maps/${mapFile} tilesets[0].name must be 'gothic_stone_32'`);
+      }
+    } catch (err) {
+      fail(`Invalid JSON in public/maps/${mapFile}: ${err.message}`);
+    }
+  }
+  return `Verified all ${expectedMaps.length} Tiled Orthogonal campaign maps in public/maps/`;
 });
 
 // 7. Typecheck & Vitest

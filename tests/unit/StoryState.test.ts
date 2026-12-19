@@ -5,10 +5,16 @@ import {
   createStoryState,
   cycleUnlockedAstrolabeTier,
   deliverTabletToLina,
+  getRemainingCharterGuardians,
   hydrateStoryState,
+  isBossDefeated,
   recordAurielDefeated,
   recordAurielVeilBreak,
+  recordBossDefeated,
+  recordDiscoveredRoom,
+  recordEnding,
   recordS01TabletFound,
+  recordShortcutFlag,
   recordSpokeMarcusIntro,
   selectTieredText,
   setAstrolabeTier,
@@ -109,5 +115,52 @@ describe('StoryState (Diegetic Tier 0->1->2->3 Unlock Arc & vs-quests.json SSOT 
     expect(selectTieredText(sample, 2)).toBe('기계 관절 이상 감지');
     expect(selectTieredText(sample, 3)).toBe('WARDEN-04');
     expect(selectTieredText({ tier0: '성상', tier1: '광학 장치' }, 3)).toBe('광학 장치');
+  });
+
+  it('tracks multi-boss defeats, auto-unlocks flag_charter_mandates_ready after all 4 zone wardens, and records endings/rooms', () => {
+    let s = createStoryState();
+    expect(s.discoveredRooms).toEqual(['H01_BELLWETHER_HUB']);
+    expect(isBossDefeated(s, 'auriel_warden_04')).toBe(false);
+    expect(getRemainingCharterGuardians(s)).toEqual([
+      'auriel_warden_04',
+      'drainer_02',
+      'orchard_prime',
+      'vigil_nexus',
+    ]);
+
+    s = recordBossDefeated(s, 'auriel_warden_04').next;
+    expect(isBossDefeated(s, 'auriel_warden_04')).toBe(true);
+    expect(s.flags.flag_auriel_defeated).toBe(true);
+    expect(s.flags.flag_relay_spool_acquired).toBe(true);
+    expect(s.flags.flag_charter_mandates_ready).toBe(false);
+
+    s = recordBossDefeated(s, 'drainer_02').next;
+    expect(s.flags.flag_drainer_defeated).toBe(true);
+    expect(s.flags.flag_charter_mandates_ready).toBe(false);
+
+    s = recordBossDefeated(s, 'orchard_prime').next;
+    expect(s.flags.flag_orchard_defeated).toBe(true);
+    expect(s.flags.flag_charter_mandates_ready).toBe(false);
+    expect(getRemainingCharterGuardians(s)).toEqual(['vigil_nexus']);
+
+    s = recordBossDefeated(s, 'vigil_nexus').next;
+    expect(s.flags.flag_vigil_defeated).toBe(true);
+    expect(s.flags.flag_charter_mandates_ready).toBe(true);
+    expect(getRemainingCharterGuardians(s)).toEqual([]);
+
+    s = recordShortcutFlag(s, 'flag_z2_drain_sluice_open');
+    s = recordShortcutFlag(s, 'flag_z4_belltower_ladder_kicked');
+    expect(s.flags.flag_z2_drain_sluice_open).toBe(true);
+    expect(s.flags.flag_z4_belltower_ladder_kicked).toBe(true);
+
+    s = recordDiscoveredRoom(s, 'F03_PUMP_CONDUIT');
+    s = recordDiscoveredRoom(s, 'F03_PUMP_CONDUIT');
+    expect(s.discoveredRooms).toEqual(['H01_BELLWETHER_HUB', 'F03_PUMP_CONDUIT']);
+
+    s = recordEnding(s, 'new_covenant');
+    expect(s.endingId).toBe('new_covenant');
+    expect(s.flags.flag_crown_defeated).toBe(true);
+    expect(s.flags.flag_ending_chosen).toBe(true);
+    expect(isBossDefeated(s, 'golden_shepherd_crown')).toBe(true);
   });
 });

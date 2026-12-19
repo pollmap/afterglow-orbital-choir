@@ -106,7 +106,19 @@ export class HazardController {
   ) {
     this.scene = scene;
     this.room = room;
-    this.cfg = { ...DEFAULT_CONFIG, ...config };
+    const zoneRadDefault = room.zone === 'SUNKEN_CISTERN' ? 12 : DEFAULT_CONFIG.radiationRawDamage;
+    const zoneBeamDefault =
+      room.zone === 'WHITE_SPIRE'
+        ? 32
+        : room.zone === 'ASH_MERIDIAN'
+          ? 29
+          : DEFAULT_CONFIG.beamRawDamage;
+    this.cfg = {
+      ...DEFAULT_CONFIG,
+      radiationRawDamage: zoneRadDefault,
+      beamRawDamage: zoneBeamDefault,
+      ...config,
+    };
     this.beamWorldX = room.defaultSpawn.x;
     this.overlayGraphics = scene.add.graphics().setDepth(24);
   }

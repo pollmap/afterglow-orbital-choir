@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { type GothicAudioEngine } from '../../infrastructure/audio/GothicAudioEngine';
 import { GOTHIC_PALETTE } from '../vfx/GothicTileIndices';
 
 export type LiftStopId = 'top' | 'mid' | 'bottom';
@@ -54,6 +55,7 @@ export class LiftController {
   private readonly scene: Phaser.Scene;
   public readonly spec: LiftShaftSpec;
   private readonly callbacks: LiftCallbacks;
+  private readonly audio?: GothicAudioEngine;
 
   private readonly deckZone: Phaser.GameObjects.Zone;
   public readonly deckBody: Phaser.Physics.Arcade.Body;
@@ -74,10 +76,16 @@ export class LiftController {
   constructor(
     scene: Phaser.Scene,
     spec: LiftShaftSpec,
-    options: { initialStop?: LiftStopId; alreadyUnlocked?: boolean; callbacks?: LiftCallbacks } = {},
+    options: {
+      initialStop?: LiftStopId;
+      alreadyUnlocked?: boolean;
+      audio?: GothicAudioEngine;
+      callbacks?: LiftCallbacks;
+    } = {},
   ) {
     this.scene = scene;
     this.spec = spec;
+    this.audio = options.audio;
     this.callbacks = options.callbacks ?? {};
     this.unlockedEmitted = Boolean(options.alreadyUnlocked);
 
@@ -118,7 +126,7 @@ export class LiftController {
       const stop = spec.stops[stopId];
       const label = scene.add
         .text(spec.centerX, stop.y - 108, stop.labelKo, {
-          fontFamily: '"Cinzel", "Noto Serif KR", Georgia, serif',
+          fontFamily: "'AfterglowSerif', serif",
           fontSize: '13px',
           color: GOTHIC_PALETTE.css.ivoryText,
           backgroundColor: '#090b10aa',
@@ -186,7 +194,11 @@ export class LiftController {
 
     const distancePx = Math.abs(destY - this.cageTopY);
     const durationSec = Math.max(0.6, distancePx / Math.max(60, this.spec.speedPxPerSec));
-    this.callbacks.onLiftMove?.(durationSec, fromStop, stop);
+    if (this.callbacks.onLiftMove) {
+      this.callbacks.onLiftMove(durationSec, fromStop, stop);
+    } else {
+      this.audio?.playLiftMove();
+    }
     return true;
   }
 

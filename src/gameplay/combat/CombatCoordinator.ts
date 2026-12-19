@@ -4,7 +4,11 @@ import {
   resolveRiteEffect,
   type EnemyHitOutcomeKind,
 } from '../../domain/combat/HitResolver';
-import { type PlayerController, type PendingRitePayload } from '../player/PlayerController';
+import {
+  type PendingPlungeImpact,
+  type PendingRitePayload,
+  type PlayerController,
+} from '../player/PlayerController';
 import { type EnemyAI } from '../enemies/EnemyAI';
 import { type AurielBossAI } from '../enemies/AurielBossAI';
 import { type GothicVfxManager } from '../vfx/GothicVfx';
@@ -27,8 +31,8 @@ interface FloatingNumber {
 }
 
 /**
- * Coordinates 60Hz fixed-step combat interactions inside RoomScene between
- * PlayerController, standard EnemyAI instances, and AurielBossAI through HitResolver.
+ * Coordinates 60Hz fixed-step combat interactions between PlayerController,
+ * standard EnemyAI instances, and parameterized BossAI instances through HitResolver.
  */
 export class CombatCoordinator {
   private readonly scene: Phaser.Scene;
@@ -89,26 +93,65 @@ export class CombatCoordinator {
     return count;
   }
 
+  /** Finds nearest staggered/riposte-vulnerable enemy or boss within `maxDistPx` (default 88px). */
+  public findRiposteTarget(maxDistPx = 88): EnemyAI | AurielBossAI | null {
+    if (!this.player.isAlive()) return null;
+    const playerBox = this.player.getHurtbox();
+    let best: EnemyAI | AurielBossAI | null = null;
+    let bestDist = maxDistPx;
+
+    for (const enemy of this.enemies) {
+      if (!enemy.isRiposteVulnerable()) continue;
+      const box = enemy.getHurtbox();
+      const d = Math.hypot(box.centerX - playerBox.centerX, box.centerY - playerBox.centerY);
+      if (d <= bestDist) {
+        bestDist = d;
+        best = enemy;
+      }
+    }
+
+    if (this.boss && this.boss.isRiposteVulnerable()) {
+      const box = this.boss.getHurtbox();
+      const d = Math.hypot(box.centerX - playerBox.centerX, box.centerY - playerBox.centerY);
+      if (d <= bestDist) {
+        best = this.boss;
+      }
+    }
+
+    return best;
+  }
+
+  public hasRiposteTargetInRange(maxDistPx = 88): boolean {
+    return this.findRiposteTarget(maxDistPx) !== null;
+  }
+
   /**
-   * Advances all combat entities and resolves hits/parries/rites/projectiles at 60Hz.
+   * Advances all combat entities and resolves hits/parries/plunges/ripostes/rites/projectiles at 60Hz.
    */
-  public stepTick(timeSec: number): void {
+  public stepTick(
+    timeSec: number,
+    options: { readonly playerProtectedInSanctuary?: boolean } = {},
+  ): void {
     if (this.destroyed) return;
 
     this.player.stepTick(timeSec);
 
     const px = this.player.sprite.x;
-    const py = this.player.sprite.y;
+    const py = this.player.getHurtbox().centerY;
+    const aiStepOpts = options.playerProtectedInSanctuary
+      ? { playerProtectedInSanctuary: true }
+      : undefined;
 
     for (const enemy of this.enemies) {
-      enemy.stepTick(px, py, timeSec);
+      enemy.stepTick(px, py, timeSec, aiStepOpts);
     }
     if (this.boss) {
-      this.boss.stepTick(px, py, timeSec);
+      this.boss.stepTick(px, py, timeSec, aiStepOpts);
     }
 
     if (this.player.isAlive()) {
       this.resolvePlayerMeleeAttacks();
+      this.resolvePlayerPlungeImpacts();
       this.resolvePlayerRitePayloads();
       this.resolvePlayerProjectiles();
       this.resolveIncomingEnemyAttacks();
@@ -129,22 +172,35 @@ export class CombatCoordinator {
 
     const cls = this.player.getClassData();
     const mods = this.player.getCombatModifiers();
+    const scaledDamage = Math.max(1, Math.round(activeMelee.spec.damage * activeMelee.damageMultiplier));
+    const scaledPosture = Math.max(
+      0,
+      Math.round(activeMelee.spec.postureDamage * activeMelee.postureMultiplier),
+    );
+    const scaledVeil = Math.max(0, Math.round(activeMelee.spec.veilDamage * activeMelee.veilMultiplier));
 
-    // Check against standard enemies
     for (const enemy of this.enemies) {
       if (!enemy.isAlive() || this.hitTargetsInCurrentSwing.has(enemy)) continue;
-      if (!Phaser.Geom.Intersects.RectangleToRectangle(activeMelee.rect, enemy.getHurtbox())) continue;
+      const enemyBox = enemy.getHurtbox();
+      if (!Phaser.Geom.Intersects.RectangleToRectangle(activeMelee.rect, enemyBox)) continue;
 
       this.hitTargetsInCurrentSwing.add(enemy);
+      const wasRiposteTarget = activeMelee.kind === 'riposte' && enemy.isRiposteVulnerable();
+      const effectiveKind = wasRiposteTarget
+        ? 'riposte'
+        : activeMelee.kind === 'riposte'
+          ? 'heavy'
+          : activeMelee.kind;
+
       const isBackstab =
         (activeMelee.facing === 1 && this.player.sprite.x < enemy.sprite.x && enemy.getBody().velocity.x > 0) ||
         (activeMelee.facing === -1 && this.player.sprite.x > enemy.sprite.x && enemy.getBody().velocity.x < 0);
 
       const hit = resolvePlayerHit({
-        attackKind: activeMelee.kind,
-        baseDamage: activeMelee.spec.damage,
-        basePostureDamage: activeMelee.spec.postureDamage,
-        baseVeilDamage: activeMelee.spec.veilDamage,
+        attackKind: effectiveKind,
+        baseDamage: scaledDamage,
+        basePostureDamage: scaledPosture,
+        baseVeilDamage: scaledVeil,
         interferenceGain: activeMelee.spec.interferenceGain,
         classVeilBreakMultiplier: cls.veilBreakMultiplier,
         classCritMultiplier: cls.critMultiplier,
@@ -170,21 +226,43 @@ export class CombatCoordinator {
         knockbackFromX: this.player.sprite.x,
       });
 
-      this.audio?.playHit(hit.isCritical);
-      this.vfx?.triggerHitFlash(enemy.sprite.x, enemy.sprite.y - 10, hit.isCritical, activeMelee.facing);
-      this.spawnDamageNumber(enemy.sprite.x, enemy.sprite.y - 36, hit.finalHpDamage, hit.isCritical, hit.veilOutcome.resisted);
-      this.callbacks.onHitStop?.(hit.hitStopFrames);
+      if (wasRiposteTarget) {
+        enemy.consumeRiposteVulnerability();
+        this.audio?.playRiposte();
+        this.vfx?.triggerRiposteStrike(enemy.sprite.x, enemyBox.centerY, activeMelee.facing);
+        this.spawnLabel(enemy.sprite.x, enemyBox.top - 24, '치명타!', '#fbbf24', '16px');
+        this.callbacks.onHitStop?.(Math.max(9, hit.hitStopFrames));
+      } else {
+        this.audio?.playHit(hit.isCritical);
+        this.vfx?.triggerHitFlash(enemy.sprite.x, enemyBox.centerY, hit.isCritical, activeMelee.facing);
+        this.callbacks.onHitStop?.(hit.hitStopFrames);
+      }
+
+      this.spawnDamageNumber(
+        enemy.sprite.x,
+        enemyBox.top - 10,
+        hit.finalHpDamage,
+        hit.isCritical,
+        hit.veilOutcome.resisted,
+      );
     }
 
-    // Check against Auriel boss
     if (this.boss && this.boss.isAlive() && !this.hitTargetsInCurrentSwing.has(this.boss)) {
-      if (Phaser.Geom.Intersects.RectangleToRectangle(activeMelee.rect, this.boss.getHurtbox())) {
+      const bossBox = this.boss.getHurtbox();
+      if (Phaser.Geom.Intersects.RectangleToRectangle(activeMelee.rect, bossBox)) {
         this.hitTargetsInCurrentSwing.add(this.boss);
+        const wasRiposteTarget = activeMelee.kind === 'riposte' && this.boss.isRiposteVulnerable();
+        const effectiveKind = wasRiposteTarget
+          ? 'riposte'
+          : activeMelee.kind === 'riposte'
+            ? 'heavy'
+            : activeMelee.kind;
+
         const hit = resolvePlayerHit({
-          attackKind: activeMelee.kind,
-          baseDamage: activeMelee.spec.damage,
-          basePostureDamage: activeMelee.spec.postureDamage,
-          baseVeilDamage: activeMelee.spec.veilDamage,
+          attackKind: effectiveKind,
+          baseDamage: scaledDamage,
+          basePostureDamage: scaledPosture,
+          baseVeilDamage: scaledVeil,
           interferenceGain: activeMelee.spec.interferenceGain,
           classVeilBreakMultiplier: cls.veilBreakMultiplier,
           classCritMultiplier: cls.critMultiplier,
@@ -209,15 +287,116 @@ export class CombatCoordinator {
           postureBroken: hit.postureBroken,
         });
 
-        this.audio?.playHit(hit.isCritical);
-        this.vfx?.triggerHitFlash(this.boss.sprite.x, this.boss.sprite.y - 26, hit.isCritical, activeMelee.facing);
+        if (wasRiposteTarget) {
+          this.boss.consumeRiposteVulnerability();
+          this.audio?.playRiposte();
+          this.vfx?.triggerRiposteStrike(this.boss.sprite.x, bossBox.centerY, activeMelee.facing);
+          this.spawnLabel(this.boss.sprite.x, bossBox.top - 26, '치명타!', '#fbbf24', '18px');
+          this.callbacks.onHitStop?.(Math.max(9, hit.hitStopFrames));
+        } else {
+          this.audio?.playHit(hit.isCritical);
+          this.vfx?.triggerHitFlash(this.boss.sprite.x, bossBox.centerY, hit.isCritical, activeMelee.facing);
+          this.callbacks.onHitStop?.(hit.hitStopFrames);
+        }
+
         this.spawnDamageNumber(
           this.boss.sprite.x,
-          this.boss.sprite.y - 68,
+          bossBox.top - 10,
           hit.finalHpDamage,
           hit.isCritical,
           hit.veilOutcome.resisted,
         );
+      }
+    }
+  }
+
+  private resolvePlayerPlungeImpacts(): void {
+    const impacts = this.player.consumePendingPlungeImpacts();
+    if (impacts.length === 0) return;
+    for (const impact of impacts) {
+      this.applyPlungeImpact(impact);
+    }
+  }
+
+  private applyPlungeImpact(impact: PendingPlungeImpact): void {
+    const cls = this.player.getClassData();
+    const mods = this.player.getCombatModifiers();
+    const shockCircle = new Phaser.Geom.Circle(impact.x, impact.y - 24, impact.radiusPx);
+
+    const baseDamage = Math.max(1, Math.round(impact.spec.damage * impact.damageMultiplier));
+    const basePosture = Math.max(0, Math.round(impact.spec.postureDamage * impact.postureMultiplier));
+    const baseVeil = Math.max(0, Math.round(impact.spec.veilDamage * impact.veilMultiplier));
+
+    for (const enemy of this.enemies) {
+      if (!enemy.isAlive()) continue;
+      const box = enemy.getHurtbox();
+      if (!Phaser.Geom.Intersects.CircleToRectangle(shockCircle, box)) continue;
+
+      const hit = resolvePlayerHit({
+        attackKind: 'plunge',
+        baseDamage,
+        basePostureDamage: basePosture,
+        baseVeilDamage: baseVeil,
+        interferenceGain: impact.spec.interferenceGain,
+        classVeilBreakMultiplier: cls.veilBreakMultiplier,
+        classCritMultiplier: cls.critMultiplier,
+        isBackstabOrStaggered: enemy.isStaggered() || impact.critMarkBonus,
+        applyVeilBonusOnLight: true,
+        targetHp: enemy.getHp(),
+        targetPosture: enemy.getPosture(),
+        targetMaxPosture: enemy.def.maxPosture,
+        targetVeil: enemy.getVeilState(),
+        playerHp: this.player.getHp(),
+        playerMaxHp: this.player.getMaxHp(),
+        playerInterference: this.player.getInterferenceState(),
+        modifiers: mods,
+      });
+
+      this.player.applyHitOutcomeFromResolver(hit.nextPlayerHp, hit.nextPlayerInterference);
+      enemy.applyResolvedDamage({
+        nextHp: hit.nextTargetHp,
+        nextPosture: hit.nextTargetPosture,
+        nextVeil: hit.nextTargetVeil,
+        veilJustBroke: hit.veilOutcome.justBroke,
+        postureBroken: hit.postureBroken,
+        knockbackFromX: impact.x,
+      });
+      this.spawnDamageNumber(enemy.sprite.x, box.top - 10, hit.finalHpDamage, hit.isCritical, hit.veilOutcome.resisted);
+      this.callbacks.onHitStop?.(hit.hitStopFrames);
+    }
+
+    if (this.boss && this.boss.isAlive()) {
+      const box = this.boss.getHurtbox();
+      if (Phaser.Geom.Intersects.CircleToRectangle(shockCircle, box)) {
+        const hit = resolvePlayerHit({
+          attackKind: 'plunge',
+          baseDamage,
+          basePostureDamage: basePosture,
+          baseVeilDamage: baseVeil,
+          interferenceGain: impact.spec.interferenceGain,
+          classVeilBreakMultiplier: cls.veilBreakMultiplier,
+          classCritMultiplier: cls.critMultiplier,
+          isBackstabOrStaggered: this.boss.isStaggered() || impact.critMarkBonus,
+          applyVeilBonusOnLight: true,
+          targetHp: this.boss.getHp(),
+          targetPosture: this.boss.getPosture(),
+          targetMaxPosture: this.boss.def.maxPosture,
+          targetVeil: this.boss.getVeilState(),
+          playerHp: this.player.getHp(),
+          playerMaxHp: this.player.getMaxHp(),
+          playerInterference: this.player.getInterferenceState(),
+          modifiers: mods,
+        });
+
+        this.player.applyHitOutcomeFromResolver(hit.nextPlayerHp, hit.nextPlayerInterference);
+        this.boss.applyResolvedDamage({
+          nextHp: hit.nextTargetHp,
+          nextPosture: hit.nextTargetPosture,
+          nextVeil: hit.nextTargetVeil,
+          veilJustBroke: hit.veilOutcome.justBroke,
+          postureBroken: hit.postureBroken,
+        });
+        this.spawnDamageNumber(this.boss.sprite.x, box.top - 10, hit.finalHpDamage, hit.isCritical, hit.veilOutcome.resisted);
         this.callbacks.onHitStop?.(hit.hitStopFrames);
       }
     }
@@ -235,25 +414,31 @@ export class CombatCoordinator {
   private applyRitePayload(payload: PendingRitePayload): void {
     const cls = this.player.getClassData();
     const mods = this.player.getCombatModifiers();
-    // Cost already paid on PlayerController.executeRite; pass zero-cost copy into HitResolver per target
-    const zeroCostRite = { ...payload.rite, interferenceCost: 0 };
+    const ritePower = this.player.getRitePowerMultiplier();
+    const scaledRite = {
+      ...payload.rite,
+      interferenceCost: 0,
+      healHp: 0,
+      hpDamage: Math.round(payload.rite.hpDamage * ritePower),
+      veilDamage: Math.round(payload.rite.veilDamage * ritePower),
+    };
 
-    // 1. Standard enemies
     for (const enemy of this.enemies) {
       if (!enemy.isAlive()) continue;
+      const box = enemy.getHurtbox();
       const hitByBlink =
         payload.blinkPathRect !== undefined &&
-        Phaser.Geom.Intersects.RectangleToRectangle(payload.blinkPathRect, enemy.getHurtbox());
+        Phaser.Geom.Intersects.RectangleToRectangle(payload.blinkPathRect, box);
       const dist = Phaser.Math.Distance.Between(
         payload.targetCenterX,
         payload.targetCenterY,
-        enemy.sprite.x,
-        enemy.sprite.y,
+        box.centerX,
+        box.centerY,
       );
       if (!hitByBlink && dist > Math.max(payload.aoeRadiusPx, payload.rangePx)) continue;
 
       const res = resolveRiteEffect({
-        rite: zeroCostRite,
+        rite: scaledRite,
         distancePx: hitByBlink ? 0 : dist,
         classVeilBreakMultiplier: cls.veilBreakMultiplier,
         playerHp: this.player.getHp(),
@@ -277,25 +462,24 @@ export class CombatCoordinator {
           knockbackFromX: payload.originX,
         });
         if (res.hpDamageDealt > 0) {
-          this.spawnDamageNumber(enemy.sprite.x, enemy.sprite.y - 36, res.hpDamageDealt, Boolean(res.veilOutcome?.justBroke), false);
+          this.spawnDamageNumber(enemy.sprite.x, box.top - 10, res.hpDamageDealt, Boolean(res.veilOutcome?.justBroke), false);
         }
         if (res.hitStopFrames > 0) this.callbacks.onHitStop?.(res.hitStopFrames);
       }
     }
 
-    // 2. Auriel Boss (including Pulse / Rite interruption against energized P2 floor rails!)
     if (this.boss && this.boss.isAlive()) {
+      const box = this.boss.getHurtbox();
       const bossDist = Phaser.Math.Distance.Between(
         payload.targetCenterX,
         payload.targetCenterY,
-        this.boss.sprite.x,
-        this.boss.sprite.y,
+        box.centerX,
+        box.centerY,
       );
       const hitByBlink =
         payload.blinkPathRect !== undefined &&
-        Phaser.Geom.Intersects.RectangleToRectangle(payload.blinkPathRect, this.boss.getHurtbox());
+        Phaser.Geom.Intersects.RectangleToRectangle(payload.blinkPathRect, box);
 
-      // Check if player pulsed an energized P2 brass floor conduit rail!
       let hitChargedFloorRail = false;
       if (this.boss.isRailSurgeActive() && (payload.rite.kind === 'pulse' || payload.rite.kind === 'aoe_shatter')) {
         const pulseCircle = new Phaser.Geom.Circle(
@@ -314,7 +498,7 @@ export class CombatCoordinator {
       const inDirectRange = hitByBlink || bossDist <= Math.max(payload.aoeRadiusPx, payload.rangePx);
       if (inDirectRange) {
         const res = resolveRiteEffect({
-          rite: zeroCostRite,
+          rite: scaledRite,
           distancePx: hitByBlink ? 0 : bossDist,
           classVeilBreakMultiplier: cls.veilBreakMultiplier,
           playerHp: this.player.getHp(),
@@ -339,7 +523,7 @@ export class CombatCoordinator {
           if (res.hpDamageDealt > 0) {
             this.spawnDamageNumber(
               this.boss.sprite.x,
-              this.boss.sprite.y - 68,
+              box.top - 10,
               res.hpDamageDealt,
               Boolean(res.veilOutcome?.justBroke || res.interruptedCast),
               Boolean(res.veilOutcome?.resisted),
@@ -348,9 +532,8 @@ export class CombatCoordinator {
           if (res.hitStopFrames > 0) this.callbacks.onHitStop?.(res.hitStopFrames);
         }
       } else if (hitChargedFloorRail) {
-        // Player interrupted the charged floor conduit rail from across the arena with Pulse!
         if (this.boss.interruptRailSurge()) {
-          this.spawnLabel(this.boss.sprite.x, this.boss.sprite.y - 84, 'PULSE INTERRUPT!', '#38bdf8');
+          this.spawnLabel(this.boss.sprite.x, box.top - 22, 'PULSE INTERRUPT!', '#38bdf8');
           this.callbacks.onHitStop?.(7);
         }
       }
@@ -363,20 +546,28 @@ export class CombatCoordinator {
 
     const cls = this.player.getClassData();
     const mods = this.player.getCombatModifiers();
+    const ritePower = this.player.getRitePowerMultiplier();
     const projRect = new Phaser.Geom.Rectangle(0, 0, 32, 16);
 
     for (const proj of projectiles) {
       if (!proj.active) continue;
       projRect.setTo(proj.x - 16, proj.y - 8, 32, 16);
-      const zeroCostRite = { ...proj.rite, interferenceCost: 0 };
+      const scaledRite = {
+        ...proj.rite,
+        interferenceCost: 0,
+        healHp: 0,
+        hpDamage: Math.round(proj.rite.hpDamage * ritePower),
+        veilDamage: Math.round(proj.rite.veilDamage * ritePower),
+      };
 
       let consumed = false;
       for (const enemy of this.enemies) {
         if (!enemy.isAlive()) continue;
-        if (!Phaser.Geom.Intersects.RectangleToRectangle(projRect, enemy.getHurtbox())) continue;
+        const box = enemy.getHurtbox();
+        if (!Phaser.Geom.Intersects.RectangleToRectangle(projRect, box)) continue;
 
         const res = resolveRiteEffect({
-          rite: zeroCostRite,
+          rite: scaledRite,
           distancePx: 0,
           classVeilBreakMultiplier: cls.veilBreakMultiplier,
           playerHp: this.player.getHp(),
@@ -397,8 +588,8 @@ export class CombatCoordinator {
           interruptedCast: res.interruptedCast,
           knockbackFromX: proj.x - proj.facing * 20,
         });
-        this.vfx?.triggerHitFlash(enemy.sprite.x, enemy.sprite.y - 10, Boolean(res.veilOutcome?.justBroke), proj.facing);
-        this.spawnDamageNumber(enemy.sprite.x, enemy.sprite.y - 36, res.hpDamageDealt, Boolean(res.veilOutcome?.justBroke), false);
+        this.vfx?.triggerHitFlash(enemy.sprite.x, box.centerY, Boolean(res.veilOutcome?.justBroke), proj.facing);
+        this.spawnDamageNumber(enemy.sprite.x, box.top - 10, res.hpDamageDealt, Boolean(res.veilOutcome?.justBroke), false);
         if (res.hitStopFrames > 0) this.callbacks.onHitStop?.(res.hitStopFrames);
         proj.active = false;
         consumed = true;
@@ -406,9 +597,10 @@ export class CombatCoordinator {
       }
 
       if (!consumed && this.boss && this.boss.isAlive()) {
-        if (Phaser.Geom.Intersects.RectangleToRectangle(projRect, this.boss.getHurtbox())) {
+        const box = this.boss.getHurtbox();
+        if (Phaser.Geom.Intersects.RectangleToRectangle(projRect, box)) {
           const res = resolveRiteEffect({
-            rite: zeroCostRite,
+            rite: scaledRite,
             distancePx: 0,
             classVeilBreakMultiplier: cls.veilBreakMultiplier,
             playerHp: this.player.getHp(),
@@ -428,10 +620,10 @@ export class CombatCoordinator {
             postureBroken: res.postureBroken,
             interruptedCast: res.interruptedCast,
           });
-          this.vfx?.triggerHitFlash(this.boss.sprite.x, this.boss.sprite.y - 26, Boolean(res.veilOutcome?.justBroke), proj.facing);
+          this.vfx?.triggerHitFlash(this.boss.sprite.x, box.centerY, Boolean(res.veilOutcome?.justBroke), proj.facing);
           this.spawnDamageNumber(
             this.boss.sprite.x,
-            this.boss.sprite.y - 68,
+            box.top - 10,
             res.hpDamageDealt,
             Boolean(res.veilOutcome?.justBroke || res.interruptedCast),
             Boolean(res.veilOutcome?.resisted),
@@ -450,7 +642,6 @@ export class CombatCoordinator {
     for (const enemy of this.enemies) {
       if (!enemy.isAlive()) continue;
 
-      // 1. Melee attack hitbox
       const atk = enemy.getActiveAttackHitbox();
       if (atk && this.lastEnemySwingHit.get(enemy) !== atk.swingId) {
         if (Phaser.Geom.Intersects.RectangleToRectangle(atk.rect, playerHurtbox)) {
@@ -465,7 +656,7 @@ export class CombatCoordinator {
 
           if (outcome.outcome === 'deflected') {
             enemy.onParried(outcome.nextEnemyVeil, outcome.deflectOutcome?.bonusPostureDamage ?? 24);
-            this.spawnLabel(this.player.sprite.x, this.player.sprite.y - 44, 'DEFLECT', '#fbbf24');
+            this.spawnLabel(this.player.sprite.x, playerHurtbox.top - 18, 'DEFLECT', '#fbbf24');
           }
           if (outcome.hitStopFrames > 0) this.callbacks.onHitStop?.(outcome.hitStopFrames);
           this.callbacks.onPlayerDamaged?.(outcome.hpDamageTaken, outcome.outcome);
@@ -476,7 +667,6 @@ export class CombatCoordinator {
         }
       }
 
-      // 2. Ranged projectiles (causeway_watcher)
       for (const proj of enemy.getActiveProjectiles()) {
         if (!proj.active) continue;
         boltRect.setTo(proj.x - 7, proj.y - 7, 14, 14);
@@ -491,7 +681,20 @@ export class CombatCoordinator {
           enemyVeil: enemy.getVeilState(),
         });
         if (outcome.outcome === 'deflected') {
-          this.spawnLabel(this.player.sprite.x, this.player.sprite.y - 44, 'DEFLECT', '#fbbf24');
+          if (enemy.isAlive()) {
+            const curPosture = enemy.getPosture();
+            const bonusPosture = outcome.deflectOutcome?.bonusPostureDamage ?? 0;
+            const nextPosture = Math.max(0, curPosture - bonusPosture);
+            const postureBroken = curPosture > 0 && nextPosture === 0;
+            enemy.applyResolvedDamage({
+              nextHp: enemy.getHp(),
+              nextPosture,
+              nextVeil: outcome.nextEnemyVeil ?? enemy.getVeilState(),
+              veilJustBroke: Boolean(outcome.enemyVeilOutcome?.justBroke),
+              postureBroken,
+            });
+          }
+          this.spawnLabel(this.player.sprite.x, playerHurtbox.top - 18, 'DEFLECT', '#fbbf24');
         }
         if (outcome.hitStopFrames > 0) this.callbacks.onHitStop?.(outcome.hitStopFrames);
         this.callbacks.onPlayerDamaged?.(outcome.hpDamageTaken, outcome.outcome);
@@ -507,7 +710,6 @@ export class CombatCoordinator {
     if (!this.boss || !this.boss.isAlive()) return;
     const playerHurtbox = this.player.getHurtbox();
 
-    // 1. Melee attacks
     const atk = this.boss.getActiveAttackHitbox();
     if (atk && this.lastEnemySwingHit.get(this.boss) !== atk.swingId) {
       if (Phaser.Geom.Intersects.RectangleToRectangle(atk.rect, playerHurtbox)) {
@@ -521,7 +723,7 @@ export class CombatCoordinator {
         });
         if (outcome.outcome === 'deflected') {
           this.boss.onParried(outcome.nextEnemyVeil, outcome.deflectOutcome?.bonusPostureDamage ?? 28);
-          this.spawnLabel(this.player.sprite.x, this.player.sprite.y - 44, 'DEFLECT', '#fbbf24');
+          this.spawnLabel(this.player.sprite.x, playerHurtbox.top - 18, 'DEFLECT', '#fbbf24');
         }
         if (outcome.hitStopFrames > 0) this.callbacks.onHitStop?.(outcome.hitStopFrames);
         this.callbacks.onPlayerDamaged?.(outcome.hpDamageTaken, outcome.outcome);
@@ -532,7 +734,6 @@ export class CombatCoordinator {
       }
     }
 
-    // 2. Phase 2 Hallowed Rail Surge periodic floor conduit ticks
     const surgeTick = this.boss.consumeRailSurgeTick();
     if (surgeTick && surgeTick.tickId !== this.lastRailSurgeTickHit) {
       const hitRail = surgeTick.rails.some((rail) =>
@@ -563,7 +764,7 @@ export class CombatCoordinator {
   private spawnLabel(x: number, y: number, content: string, color: string, fontSize = '13px'): void {
     const text = this.scene.add
       .text(x, y, content, {
-        fontFamily: 'Georgia, serif',
+        fontFamily: 'AfterglowSerif, Georgia, serif',
         fontSize,
         color,
         stroke: '#090b10',

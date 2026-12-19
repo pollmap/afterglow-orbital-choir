@@ -1,6 +1,8 @@
 export type BufferedCombatAction =
   | 'light_attack'
   | 'heavy_attack'
+  | 'heavy_charge'
+  | 'plunge_attack'
   | 'dodge'
   | 'deflect'
   | 'guard'
@@ -14,10 +16,12 @@ export interface BufferedEntry {
 }
 
 const ACTION_PRIORITY: Record<BufferedCombatAction, number> = {
-  deflect: 6,
-  dodge: 5,
-  guard: 4,
-  rite: 3,
+  deflect: 8,
+  dodge: 7,
+  guard: 6,
+  rite: 5,
+  plunge_attack: 4,
+  heavy_charge: 3,
   heavy_attack: 2,
   light_attack: 1,
   jump: 0,

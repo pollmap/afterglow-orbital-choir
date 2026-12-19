@@ -2,11 +2,28 @@ export type AstrolabeTier = 0 | 1 | 2 | 3;
 
 export type L07AltarChoice = 'none' | 'seal' | 'restore';
 
+export type CampaignEndingId = 'breaking_enclosure' | 'new_covenant' | 'gilded_slumber' | string;
+
 export type VerticalSliceFactionId =
   | 'ash_friars'
   | 'glasswrights'
   | 'see_of_the_choir'
   | 'the_unbound';
+
+export const ZONE_WARDEN_BOSS_IDS = [
+  'auriel_warden_04',
+  'drainer_02',
+  'orchard_prime',
+  'vigil_nexus',
+] as const;
+
+export const CAMPAIGN_BOSS_FLAG_MAP: Readonly<Record<string, keyof StoryFlags>> = {
+  auriel_warden_04: 'flag_auriel_defeated',
+  drainer_02: 'flag_drainer_defeated',
+  orchard_prime: 'flag_orchard_defeated',
+  vigil_nexus: 'flag_vigil_defeated',
+  golden_shepherd_crown: 'flag_crown_defeated',
+};
 
 export interface StoryFlags {
   readonly flag_spoke_marcus_intro: boolean;
@@ -15,8 +32,17 @@ export interface StoryFlags {
   readonly flag_first_veil_break: boolean;
   readonly flag_auriel_defeated: boolean;
   readonly flag_relay_spool_acquired: boolean;
+  readonly flag_record_current_packet_01: boolean;
   readonly flag_l07_choice_made: boolean;
   readonly flag_z1_lift_unlocked: boolean;
+  readonly flag_z2_drain_sluice_open: boolean;
+  readonly flag_z4_belltower_ladder_kicked: boolean;
+  readonly flag_drainer_defeated: boolean;
+  readonly flag_orchard_defeated: boolean;
+  readonly flag_vigil_defeated: boolean;
+  readonly flag_crown_defeated: boolean;
+  readonly flag_charter_mandates_ready: boolean;
+  readonly flag_ending_chosen: boolean;
 }
 
 export interface StoryState {
@@ -25,6 +51,9 @@ export interface StoryState {
   readonly l07Choice: L07AltarChoice;
   readonly factionAffinity: Readonly<Record<VerticalSliceFactionId, number>>;
   readonly flags: StoryFlags;
+  readonly defeatedBosses: readonly string[];
+  readonly endingId: string | null;
+  readonly discoveredRooms: readonly string[];
 }
 
 export interface TierUnlockResult {
@@ -65,6 +94,26 @@ function applyAffinityDeltas(
   };
 }
 
+function uniqueStrings(items: readonly string[] | undefined): string[] {
+  if (!items || items.length === 0) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of items) {
+    if (typeof item === 'string' && item.length > 0 && !seen.has(item)) {
+      seen.add(item);
+      out.push(item);
+    }
+  }
+  return out;
+}
+
+function hasAllZoneWardensDefeated(defeatedSet: ReadonlySet<string>, flags: StoryFlags): boolean {
+  return ZONE_WARDEN_BOSS_IDS.every((bossId) => {
+    const flagKey = CAMPAIGN_BOSS_FLAG_MAP[bossId];
+    return defeatedSet.has(bossId) || (flagKey ? Boolean(flags[flagKey]) : false);
+  });
+}
+
 export function createStoryState(): StoryState {
   return {
     astrolabeTier: 0,
@@ -83,9 +132,21 @@ export function createStoryState(): StoryState {
       flag_first_veil_break: false,
       flag_auriel_defeated: false,
       flag_relay_spool_acquired: false,
+      flag_record_current_packet_01: false,
       flag_l07_choice_made: false,
       flag_z1_lift_unlocked: false,
+      flag_z2_drain_sluice_open: false,
+      flag_z4_belltower_ladder_kicked: false,
+      flag_drainer_defeated: false,
+      flag_orchard_defeated: false,
+      flag_vigil_defeated: false,
+      flag_crown_defeated: false,
+      flag_charter_mandates_ready: false,
+      flag_ending_chosen: false,
     },
+    defeatedBosses: [],
+    endingId: null,
+    discoveredRooms: ['H01_BELLWETHER_HUB'],
   };
 }
 
@@ -95,6 +156,9 @@ export function hydrateStoryState(input: {
   l07Choice?: L07AltarChoice;
   factions?: Readonly<Record<string, number>>;
   flags?: Readonly<Record<string, boolean>>;
+  defeatedBosses?: readonly string[];
+  endingId?: string | null;
+  discoveredRooms?: readonly string[];
 }): StoryState {
   const base = createStoryState();
   const maxUnlockedTier = clampTier(input.maxUnlockedTier ?? 0);
@@ -102,6 +166,62 @@ export function hydrateStoryState(input: {
   const astrolabeTier = clampTier(Math.min(requestedTier, maxUnlockedTier));
   const l07Choice: L07AltarChoice =
     input.l07Choice === 'seal' || input.l07Choice === 'restore' ? input.l07Choice : 'none';
+  const endingId =
+    typeof input.endingId === 'string' && input.endingId.length > 0 ? input.endingId : null;
+
+  const defeatedList = uniqueStrings(input.defeatedBosses);
+  const defeatedSet = new Set(defeatedList);
+
+  const flagAuriel = Boolean(input.flags?.flag_auriel_defeated || defeatedSet.has('auriel_warden_04'));
+  const flagDrainer = Boolean(input.flags?.flag_drainer_defeated || defeatedSet.has('drainer_02'));
+  const flagOrchard = Boolean(input.flags?.flag_orchard_defeated || defeatedSet.has('orchard_prime'));
+  const flagVigil = Boolean(input.flags?.flag_vigil_defeated || defeatedSet.has('vigil_nexus'));
+  const flagCrown = Boolean(
+    input.flags?.flag_crown_defeated || defeatedSet.has('golden_shepherd_crown') || endingId !== null,
+  );
+
+  if (flagAuriel) defeatedSet.add('auriel_warden_04');
+  if (flagDrainer) defeatedSet.add('drainer_02');
+  if (flagOrchard) defeatedSet.add('orchard_prime');
+  if (flagVigil) defeatedSet.add('vigil_nexus');
+  if (flagCrown) defeatedSet.add('golden_shepherd_crown');
+
+  const draftFlags: StoryFlags = {
+    flag_spoke_marcus_intro: Boolean(input.flags?.flag_spoke_marcus_intro),
+    flag_s01_tablet_found: Boolean(input.flags?.flag_s01_tablet_found),
+    flag_tier1_lens_unlocked: Boolean(
+      input.flags?.flag_tier1_lens_unlocked ?? input.flags?.flag_s01_tablet_delivered,
+    ),
+    flag_first_veil_break: Boolean(
+      input.flags?.flag_first_veil_break ?? input.flags?.flag_auriel_veil_broken_once,
+    ),
+    flag_auriel_defeated: flagAuriel,
+    flag_relay_spool_acquired: Boolean(input.flags?.flag_relay_spool_acquired || flagAuriel),
+    flag_record_current_packet_01: Boolean(input.flags?.flag_record_current_packet_01 || flagAuriel),
+    flag_l07_choice_made: Boolean(input.flags?.flag_l07_choice_made || l07Choice !== 'none'),
+    flag_z1_lift_unlocked: Boolean(input.flags?.flag_z1_lift_unlocked),
+    flag_z2_drain_sluice_open: Boolean(input.flags?.flag_z2_drain_sluice_open),
+    flag_z4_belltower_ladder_kicked: Boolean(input.flags?.flag_z4_belltower_ladder_kicked),
+    flag_drainer_defeated: flagDrainer,
+    flag_orchard_defeated: flagOrchard,
+    flag_vigil_defeated: flagVigil,
+    flag_crown_defeated: flagCrown,
+    flag_charter_mandates_ready: Boolean(input.flags?.flag_charter_mandates_ready),
+    flag_ending_chosen: Boolean(input.flags?.flag_ending_chosen || endingId !== null),
+  };
+
+  const charterReady =
+    draftFlags.flag_charter_mandates_ready || hasAllZoneWardensDefeated(defeatedSet, draftFlags);
+
+  const flags: StoryFlags = charterReady === draftFlags.flag_charter_mandates_ready
+    ? draftFlags
+    : { ...draftFlags, flag_charter_mandates_ready: true };
+
+  const discoveredRooms = uniqueStrings(
+    input.discoveredRooms && input.discoveredRooms.length > 0
+      ? input.discoveredRooms
+      : base.discoveredRooms,
+  );
 
   return {
     astrolabeTier,
@@ -113,20 +233,10 @@ export function hydrateStoryState(input: {
       see_of_the_choir: input.factions?.see_of_the_choir ?? base.factionAffinity.see_of_the_choir,
       the_unbound: input.factions?.the_unbound ?? base.factionAffinity.the_unbound,
     },
-    flags: {
-      flag_spoke_marcus_intro: Boolean(input.flags?.flag_spoke_marcus_intro),
-      flag_s01_tablet_found: Boolean(input.flags?.flag_s01_tablet_found),
-      flag_tier1_lens_unlocked: Boolean(
-        input.flags?.flag_tier1_lens_unlocked ?? input.flags?.flag_s01_tablet_delivered,
-      ),
-      flag_first_veil_break: Boolean(
-        input.flags?.flag_first_veil_break ?? input.flags?.flag_auriel_veil_broken_once,
-      ),
-      flag_auriel_defeated: Boolean(input.flags?.flag_auriel_defeated),
-      flag_relay_spool_acquired: Boolean(input.flags?.flag_relay_spool_acquired),
-      flag_l07_choice_made: Boolean(input.flags?.flag_l07_choice_made || l07Choice !== 'none'),
-      flag_z1_lift_unlocked: Boolean(input.flags?.flag_z1_lift_unlocked),
-    },
+    flags,
+    defeatedBosses: [...defeatedSet],
+    endingId,
+    discoveredRooms,
   };
 }
 
@@ -229,30 +339,73 @@ export function recordAurielVeilBreak(state: StoryState): TierUnlockResult {
   };
 }
 
-export function recordAurielDefeated(state: StoryState): TierUnlockResult {
-  if (state.flags.flag_auriel_defeated) {
+export function isBossDefeated(state: StoryState, bossId?: string): boolean {
+  const targetId = bossId && bossId.length > 0 ? bossId : 'auriel_warden_04';
+  if (state.defeatedBosses.includes(targetId)) {
+    return true;
+  }
+  const flagKey = CAMPAIGN_BOSS_FLAG_MAP[targetId];
+  return flagKey ? Boolean(state.flags[flagKey]) : false;
+}
+
+export function getRemainingCharterGuardians(state: StoryState): string[] {
+  return ZONE_WARDEN_BOSS_IDS.filter((bossId) => !isBossDefeated(state, bossId));
+}
+
+export function recordBossDefeated(state: StoryState, bossId: string): TierUnlockResult {
+  if (!bossId || isBossDefeated(state, bossId)) {
     return { next: state, unlockedNewTier: false };
   }
-  const unlockedNewTier = state.maxUnlockedTier < 2;
-  const nextMax = clampTier(Math.max(state.maxUnlockedTier, 2));
+
+  const nextDefeatedSet = new Set(state.defeatedBosses);
+  nextDefeatedSet.add(bossId);
+
+  const flagKey = CAMPAIGN_BOSS_FLAG_MAP[bossId];
+  const updatedFlags: Record<keyof StoryFlags, boolean> = {
+    ...state.flags,
+  };
+  if (flagKey) {
+    updatedFlags[flagKey] = true;
+  }
+
+  let unlockedNewTier = false;
+  let nextMax = state.maxUnlockedTier;
+  let nextTier = state.astrolabeTier;
+  let nextAffinity = state.factionAffinity;
+
+  if (bossId === 'auriel_warden_04') {
+    unlockedNewTier = state.maxUnlockedTier < 2;
+    nextMax = clampTier(Math.max(state.maxUnlockedTier, 2));
+    nextTier = clampTier(Math.max(state.astrolabeTier, 2));
+    updatedFlags.flag_first_veil_break = true;
+    updatedFlags.flag_auriel_defeated = true;
+    updatedFlags.flag_relay_spool_acquired = true;
+    updatedFlags.flag_record_current_packet_01 = true;
+    nextAffinity = applyAffinityDeltas(state.factionAffinity, {
+      glasswrights: 10,
+      the_unbound: 10,
+    });
+  }
+
+  if (hasAllZoneWardensDefeated(nextDefeatedSet, updatedFlags)) {
+    updatedFlags.flag_charter_mandates_ready = true;
+  }
+
   return {
     unlockedNewTier,
     next: {
       ...state,
       maxUnlockedTier: nextMax,
-      astrolabeTier: clampTier(Math.max(state.astrolabeTier, 2)),
-      factionAffinity: applyAffinityDeltas(state.factionAffinity, {
-        glasswrights: 10,
-        the_unbound: 10,
-      }),
-      flags: {
-        ...state.flags,
-        flag_first_veil_break: true,
-        flag_auriel_defeated: true,
-        flag_relay_spool_acquired: true,
-      },
+      astrolabeTier: nextTier,
+      factionAffinity: nextAffinity,
+      flags: updatedFlags,
+      defeatedBosses: [...nextDefeatedSet],
     },
   };
+}
+
+export function recordAurielDefeated(state: StoryState): TierUnlockResult {
+  return recordBossDefeated(state, 'auriel_warden_04');
 }
 
 export function unlockZ1Lift(state: StoryState): StoryState {
@@ -263,6 +416,48 @@ export function unlockZ1Lift(state: StoryState): StoryState {
       ...state.flags,
       flag_z1_lift_unlocked: true,
     },
+  };
+}
+
+export function recordShortcutFlag(state: StoryState, flagName: string): StoryState {
+  if (
+    flagName !== 'flag_z1_lift_unlocked' &&
+    flagName !== 'flag_z2_drain_sluice_open' &&
+    flagName !== 'flag_z4_belltower_ladder_kicked'
+  ) {
+    return state;
+  }
+  if (state.flags[flagName]) return state;
+  return {
+    ...state,
+    flags: {
+      ...state.flags,
+      [flagName]: true,
+    },
+  };
+}
+
+export function recordEnding(state: StoryState, endingId: CampaignEndingId): StoryState {
+  if (!endingId) return state;
+  const nextDefeatedSet = new Set(state.defeatedBosses);
+  nextDefeatedSet.add('golden_shepherd_crown');
+  return {
+    ...state,
+    endingId,
+    defeatedBosses: [...nextDefeatedSet],
+    flags: {
+      ...state.flags,
+      flag_crown_defeated: true,
+      flag_ending_chosen: true,
+    },
+  };
+}
+
+export function recordDiscoveredRoom(state: StoryState, roomId: string): StoryState {
+  if (!roomId || state.discoveredRooms.includes(roomId)) return state;
+  return {
+    ...state,
+    discoveredRooms: [...state.discoveredRooms, roomId],
   };
 }
 

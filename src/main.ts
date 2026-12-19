@@ -6,7 +6,7 @@ import { TitleClassSelectScene } from './scenes/TitleClassSelectScene';
 import { RoomScene } from './scenes/RoomScene';
 import { CombatLabScene } from './scenes/CombatLabScene';
 
-const debugPhysics = new URLSearchParams(window.location.search).get('debug') === '1';
+const debugPhysics = new URLSearchParams(window.location.search).get('hitboxes') === '1';
 
 const config: Phaser.Types.Core.GameConfig = {
   type: Phaser.AUTO,
@@ -37,6 +37,31 @@ const config: Phaser.Types.Core.GameConfig = {
 
 const game = new Phaser.Game(config);
 
+let gameDestroyed = false;
+let scaleRefreshQueued = false;
+const scheduleScaleRefresh = (): void => {
+  if (scaleRefreshQueued || gameDestroyed) return;
+  scaleRefreshQueued = true;
+  requestAnimationFrame(() => {
+    scaleRefreshQueued = false;
+    if (!gameDestroyed) {
+      game.scale.refresh();
+    }
+  });
+};
+
+game.events.once(Phaser.Core.Events.DESTROY, () => {
+  gameDestroyed = true;
+});
+
+window.addEventListener('resize', scheduleScaleRefresh);
+window.addEventListener('orientationchange', scheduleScaleRefresh);
+window.visualViewport?.addEventListener('resize', scheduleScaleRefresh);
+
 import.meta.hot?.dispose(() => {
+  gameDestroyed = true;
+  window.removeEventListener('resize', scheduleScaleRefresh);
+  window.removeEventListener('orientationchange', scheduleScaleRefresh);
+  window.visualViewport?.removeEventListener('resize', scheduleScaleRefresh);
   game.destroy(true);
 });

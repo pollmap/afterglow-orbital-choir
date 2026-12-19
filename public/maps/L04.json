@@ -6872,7 +6872,7 @@
           "id": 9,
           "name": "substation_pocket",
           "rotation": 0,
-          "type": "sealed_gate",
+          "type": "door",
           "visible": true,
           "width": 64,
           "x": 1152,
@@ -6901,17 +6901,12 @@
             {
               "name": "kind",
               "type": "string",
-              "value": "sealed_preview"
+              "value": "optional_pocket"
             },
             {
               "name": "graphKind",
               "type": "string",
               "value": "optional_pocket"
-            },
-            {
-              "name": "sightlineKo",
-              "type": "string",
-              "value": "전류 낀 지하수가 계단을 채워 진입할 수 없다. [버티컬 슬라이스 봉인 구역]"
             },
             {
               "name": "labelKo",
@@ -6990,6 +6985,11 @@
     },
     {
       "name": "zone",
+      "type": "string",
+      "value": "OUTER_CAUSEWAY"
+    },
+    {
+      "name": "tilesetZone",
       "type": "string",
       "value": "OUTER_CAUSEWAY"
     },
