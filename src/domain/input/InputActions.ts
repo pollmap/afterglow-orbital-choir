@@ -1,3 +1,14 @@
+export type InputDeviceKind = 'kbm' | 'gamepad' | 'touch';
+
+export type TouchControlsMode = 'auto' | 'always' | 'off';
+
+export function sanitizeTouchControlsMode(raw: unknown): TouchControlsMode {
+  if (raw === 'always' || raw === 'off' || raw === 'auto') {
+    return raw;
+  }
+  return 'auto';
+}
+
 export type GameAction =
   | 'move_left'
   | 'move_right'

@@ -8,7 +8,7 @@ import {
   getPlayerTextureKey,
   TITLE_KEY_ART_ASSET,
 } from '../gameplay/vfx/GothicTileIndices';
-import { rebindAction } from '../domain/input/InputActions';
+import { rebindAction, type TouchControlsMode } from '../domain/input/InputActions';
 import { GothicAudioEngine } from '../infrastructure/audio/GothicAudioEngine';
 import { InputBindingsRepository } from '../infrastructure/input/InputBindingsRepository';
 import {
@@ -16,7 +16,7 @@ import {
   createDefaultSaveData,
   type SaveGameData,
 } from '../infrastructure/save/SaveRepository';
-import { SettingsModal } from '../ui/SettingsModal';
+import { SettingsModal, type SettingsModalContext } from '../ui/SettingsModal';
 import { GamepadUiNav } from '../ui/GamepadUiNav';
 import {
   COMBAT_LAB_SCENE_KEY,
@@ -38,6 +38,9 @@ export interface TitleE2eStateSnapshot {
   readonly selectedClassId: string;
   readonly hasSave: boolean;
   readonly astrolabeTier: 0;
+  readonly activeDevice: 'kbm' | 'gamepad' | 'touch';
+  readonly touchUiVisible: boolean;
+  readonly isFloating: boolean;
 }
 
 interface StartingClassRecord {
@@ -145,6 +148,17 @@ function saveReduceShake(value: boolean): void {
   }
 }
 
+function detectTouchViewport(mode: TouchControlsMode, touchObserved: boolean): boolean {
+  if (mode === 'always') return true;
+  if (mode === 'off') return false;
+  if (typeof window === 'undefined') return false;
+  const coarse =
+    typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+  const maxTouch = typeof navigator !== 'undefined' && (navigator.maxTouchPoints ?? 0) > 0;
+  const narrow = window.innerWidth <= 960 || window.innerHeight <= 540;
+  return Boolean(coarse || maxTouch || touchObserved || narrow);
+}
+
 /**
  * TitleClassSelectScene — Atmospheric Dark Medieval Gothic Title & 6-Class Picker.
  * Features cover-scaled `title_seraph_key` key art, real animated hero `Phaser.GameObjects.Sprite`
@@ -165,6 +179,7 @@ export class TitleClassSelectScene extends Phaser.Scene {
   private gamepadNav: GamepadUiNav | null = null;
 
   private overlayRoot: HTMLDivElement | null = null;
+  private titleOverlayEl: HTMLDivElement | null = null;
   private classButtons: HTMLButtonElement[] = [];
   private plateKoEl: HTMLDivElement | null = null;
   private plateEnEl: HTMLDivElement | null = null;
@@ -173,12 +188,18 @@ export class TitleClassSelectScene extends Phaser.Scene {
   private loadoutEl: HTMLDivElement | null = null;
   private continueBtnEl: HTMLButtonElement | null = null;
   private continueSubEl: HTMLSpanElement | null = null;
+  private footerKeysEl: HTMLSpanElement | null = null;
 
   private selectedIndex = 0;
   private existingSave: SaveGameData | null = null;
   private hasTransitioned = false;
   private reduceShake = false;
+  private touchControlsMode: TouchControlsMode = 'auto';
+  private touchObserved = false;
+  private activeDevice: 'kbm' | 'gamepad' | 'touch' = 'kbm';
   private boundKeyDown: ((ev: KeyboardEvent) => void) | null = null;
+  private boundPointerDown: ((ev: PointerEvent) => void) | null = null;
+  private boundTouchStart: (() => void) | null = null;
   private boundResize: ((gameSize: Phaser.Structs.Size) => void) | null = null;
 
   constructor() {
@@ -190,6 +211,10 @@ export class TitleClassSelectScene extends Phaser.Scene {
     this.existingSave = this.saveRepo.load();
     this.hasTransitioned = false;
     this.reduceShake = loadReduceShake();
+    this.touchControlsMode = this.bindingsRepo.loadTouchControlsMode();
+    this.touchObserved =
+      typeof navigator !== 'undefined' && (navigator.maxTouchPoints ?? 0) > 0;
+    this.activeDevice = this.isTouchViewport() ? 'touch' : 'kbm';
     this.classButtons = [];
 
     if (this.existingSave) {
@@ -221,11 +246,15 @@ export class TitleClassSelectScene extends Phaser.Scene {
     });
 
     this.renderSelectedClass(false);
+    this.syncTouchUiDisplay();
     this.bindKeyboardControls();
+    this.bindPointerDeviceTracking();
     this.bindGamepadNavigation();
 
     this.boundResize = (gameSize: Phaser.Structs.Size): void => {
       this.layoutTitleStage(gameSize.width, gameSize.height);
+      this.syncTouchUiDisplay();
+      this.publishStateSnapshot();
     };
     this.scale.on(Phaser.Scale.Events.RESIZE, this.boundResize);
 
@@ -287,15 +316,29 @@ export class TitleClassSelectScene extends Phaser.Scene {
       };
       const texW = Math.max(1, texImg?.width ?? 1280);
       const texH = Math.max(1, texImg?.height ?? 720);
-      // Exact 16:9 cover framing preserves the left-center Cathedral & Golden Seraph and dark right menu backdrop
+      // Exact cover framing preserves the Cathedral & Golden Seraph across landscape and portrait aspect ratios
       const coverScale = Math.max(width / texW, height / texH);
       this.keyArtImage.setPosition(width * 0.5, height * 0.5).setScale(coverScale);
     }
 
-    const pedX = Math.round(width * 0.21);
-    const pedTopY = Math.round(height * 0.805);
-    this.previewSprite?.setPosition(pedX, pedTopY);
-    this.previewHalo?.setPosition(pedX, pedTopY - 84);
+    const isPortrait = width < height;
+    const isCompactLandscape = !isPortrait && height <= 520;
+    const pedX = isPortrait
+      ? Math.round(width * 0.5)
+      : Math.round(width * (isCompactLandscape ? 0.17 : 0.21));
+    const pedTopY = isPortrait
+      ? Math.round(Math.min(height * 0.27, Math.max(185, height * 0.25)))
+      : Math.round(height * (isCompactLandscape ? 0.78 : 0.805));
+    const spriteScale = isPortrait ? 1.56 : isCompactLandscape ? 1.65 : 2.15;
+    const haloScale = isPortrait ? 0.7 : isCompactLandscape ? 0.74 : 0.92;
+    const haloOffsetY = isPortrait ? 58 : isCompactLandscape ? 64 : 84;
+
+    this.previewSprite?.setPosition(pedX, pedTopY).setScale(spriteScale);
+    this.previewHalo?.setPosition(pedX, pedTopY - haloOffsetY).setScale(haloScale);
+    this.emberEmitter?.updateConfig({
+      x: { min: 0, max: width },
+      y: height + 10,
+    });
   }
 
   private mountOverlay(): void {
@@ -354,7 +397,7 @@ export class TitleClassSelectScene extends Phaser.Scene {
             </div>
 
             <div class="ag-title-footer-hint">
-              <span>[A·D / ←·→ / 1–6] 출신 선택 · [Enter / Space] 여정 시작</span>
+              <span data-el="title-footer-keys">[A·D / ←·→ / 1–6] 출신 선택 · [Enter / Space] 여정 시작</span>
               <span>종루 마을에서 시작</span>
             </div>
           </section>
@@ -364,6 +407,7 @@ export class TitleClassSelectScene extends Phaser.Scene {
 
     container.appendChild(root);
     this.overlayRoot = root;
+    this.titleOverlayEl = root.querySelector<HTMLDivElement>('[data-el="title-overlay"]');
 
     this.plateKoEl = root.querySelector<HTMLDivElement>('[data-el="plate-ko"]');
     this.plateEnEl = root.querySelector<HTMLDivElement>('[data-el="plate-en"]');
@@ -372,6 +416,7 @@ export class TitleClassSelectScene extends Phaser.Scene {
     this.loadoutEl = root.querySelector<HTMLDivElement>('[data-el="class-loadout"]');
     this.continueBtnEl = root.querySelector<HTMLButtonElement>('[data-testid="btn-continue-journey"]');
     this.continueSubEl = root.querySelector<HTMLSpanElement>('[data-el="continue-sub"]');
+    this.footerKeysEl = root.querySelector<HTMLSpanElement>('[data-el="title-footer-keys"]');
 
     const classGrid = root.querySelector<HTMLDivElement>('[data-el="class-grid"]');
     if (classGrid) {
@@ -428,11 +473,20 @@ export class TitleClassSelectScene extends Phaser.Scene {
     if (!this.settingsModal) return;
     this.audio?.unlock();
     this.audio?.playUiConfirm();
-    this.settingsModal.open({
+    const settingsCtx: SettingsModalContext = {
       bindings: this.bindingsRepo.load(),
       masterVolume: this.audio?.getMasterVolume() ?? 0.68,
       muted: this.audio?.isMuted() ?? false,
       reduceShake: this.reduceShake,
+      touchControlsMode: this.touchControlsMode,
+      activeDevice: this.activeDevice,
+      onTouchControlsModeChange: (mode) => {
+        this.touchControlsMode = mode;
+        this.bindingsRepo.saveTouchControlsMode(mode);
+        this.syncTouchUiDisplay();
+        this.renderSelectedClass(false);
+        this.audio?.playUiConfirm();
+      },
       onRebind: (action, source) => {
         const next = rebindAction(this.bindingsRepo.load(), action, source);
         this.bindingsRepo.save(next);
@@ -457,7 +511,8 @@ export class TitleClassSelectScene extends Phaser.Scene {
       onClose: () => {
         this.audio?.playUiHover();
       },
-    });
+    };
+    this.settingsModal.open(settingsCtx);
   }
 
   private syncContinueButton(): void {
@@ -496,29 +551,38 @@ export class TitleClassSelectScene extends Phaser.Scene {
     this.renderSelectedClass(true);
   }
 
+  private getStageTargetScales(): { sprite: number; halo: number } {
+    const w = this.scale.width || 1280;
+    const h = this.scale.height || 720;
+    if (w < h) return { sprite: 1.56, halo: 0.7 };
+    if (h <= 520) return { sprite: 1.65, halo: 0.74 };
+    return { sprite: 2.15, halo: 0.92 };
+  }
+
   private playPreviewFlourish(classId: string): void {
     if (!this.previewSprite) return;
+    const targetScales = this.getStageTargetScales();
     const idleKey = getPlayerAnimKey(classId, 'idle');
     this.previewSprite.removeAllListeners(Phaser.Animations.Events.ANIMATION_COMPLETE);
     if (this.anims.exists(idleKey)) {
       this.previewSprite.play(idleKey, true);
     }
     this.tweens.killTweensOf(this.previewSprite);
-    this.previewSprite.setScale(2.04).setAlpha(0.82);
+    this.previewSprite.setScale(targetScales.sprite * 0.94).setAlpha(0.82);
     this.tweens.add({
       targets: this.previewSprite,
-      scale: 2.15,
+      scale: targetScales.sprite,
       alpha: 1,
       duration: 210,
       ease: 'Cubic.easeOut',
     });
     if (this.previewHalo) {
       this.tweens.killTweensOf(this.previewHalo);
-      this.previewHalo.setAlpha(0.42).setScale(1.04);
+      this.previewHalo.setAlpha(0.42).setScale(targetScales.halo * 1.12);
       this.tweens.add({
         targets: this.previewHalo,
         alpha: 0.24,
-        scale: 0.92,
+        scale: targetScales.halo,
         duration: 360,
         ease: 'Quad.easeOut',
       });
@@ -610,6 +674,8 @@ export class TitleClassSelectScene extends Phaser.Scene {
         ? `${rite.tier0DescKo} (공명 소모 ${rite.interferenceCost} · 재사용 ${riteCdSec}초)`
         : '';
 
+      const riteKicker = this.isTouchViewport() ? '시작 기도 · 비술' : '시작 기도 · 비술 [Q]';
+
       this.loadoutEl.innerHTML = `
         <div class="ag-title-gear-box">
           <span class="ag-title-gear-kicker">시작 무장</span>
@@ -617,19 +683,66 @@ export class TitleClassSelectScene extends Phaser.Scene {
           <span class="ag-title-gear-desc">${weaponDesc}</span>
         </div>
         <div class="ag-title-gear-box">
-          <span class="ag-title-gear-kicker">시작 기도 · 비술 [Q]</span>
+          <span class="ag-title-gear-kicker">${riteKicker}</span>
           <span class="ag-title-gear-name">${rite?.mythName ?? selected.startingRiteId}</span>
           <span class="ag-title-gear-desc">${riteMeta}</span>
         </div>
       `;
     }
 
+    this.publishStateSnapshot();
+  }
+
+  private isTouchViewport(): boolean {
+    return detectTouchViewport(this.touchControlsMode, this.touchObserved);
+  }
+
+  private syncTouchUiDisplay(): void {
+    const touchActive = this.isTouchViewport();
+    if (this.titleOverlayEl) {
+      this.titleOverlayEl.classList.toggle('is-touch-ui', touchActive);
+    }
+    if (this.footerKeysEl) {
+      this.footerKeysEl.textContent = touchActive
+        ? '카드를 터치해 출신 선택 · 여정 시작 버튼으로 출발'
+        : '[A·D / ←·→ / 1–6] 출신 선택 · [Enter / Space] 여정 시작';
+    }
+  }
+
+  private publishStateSnapshot(): void {
+    const selected = this.getSelectedClass();
     writeWindowE2eState({
       scene: TITLE_CLASS_SELECT_SCENE_KEY,
       selectedClassId: selected.id,
       hasSave: this.existingSave !== null,
       astrolabeTier: 0,
+      activeDevice: this.activeDevice,
+      touchUiVisible: this.isTouchViewport(),
+      isFloating: false,
     });
+  }
+
+  private bindPointerDeviceTracking(): void {
+    if (typeof window === 'undefined') return;
+    this.boundTouchStart = (): void => {
+      this.touchObserved = true;
+      this.activeDevice = 'touch';
+      this.syncTouchUiDisplay();
+      this.renderSelectedClass(false);
+    };
+    this.boundPointerDown = (ev: PointerEvent): void => {
+      if (ev.pointerType === 'touch') {
+        this.touchObserved = true;
+        this.activeDevice = 'touch';
+        this.syncTouchUiDisplay();
+        this.renderSelectedClass(false);
+      } else if (ev.pointerType === 'mouse' && !this.touchObserved) {
+        this.activeDevice = 'kbm';
+        this.publishStateSnapshot();
+      }
+    };
+    window.addEventListener('touchstart', this.boundTouchStart, { passive: true });
+    window.addEventListener('pointerdown', this.boundPointerDown);
   }
 
   private bindKeyboardControls(): void {
@@ -813,6 +926,14 @@ export class TitleClassSelectScene extends Phaser.Scene {
       window.removeEventListener('keydown', this.boundKeyDown);
       this.boundKeyDown = null;
     }
+    if (this.boundPointerDown) {
+      window.removeEventListener('pointerdown', this.boundPointerDown);
+      this.boundPointerDown = null;
+    }
+    if (this.boundTouchStart) {
+      window.removeEventListener('touchstart', this.boundTouchStart);
+      this.boundTouchStart = null;
+    }
     if (this.boundResize) {
       this.scale.off(Phaser.Scale.Events.RESIZE, this.boundResize);
       this.boundResize = null;
@@ -835,6 +956,8 @@ export class TitleClassSelectScene extends Phaser.Scene {
       this.overlayRoot.remove();
       this.overlayRoot = null;
     }
+    this.titleOverlayEl = null;
+    this.footerKeysEl = null;
     this.classButtons = [];
   }
 }

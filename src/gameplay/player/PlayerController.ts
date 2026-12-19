@@ -5,6 +5,11 @@ import {
   type AttackWindow,
 } from '../../domain/combat/AttackTimeline';
 import {
+  computeBuoyancyStep,
+  createInitialBuoyancyState,
+  type BuoyancyState,
+} from '../../domain/combat/BuoyancyPhysics';
+import {
   advanceCombo,
   computeChargedHeavyMultiplier,
   createComboState,
@@ -201,6 +206,8 @@ export interface PlayerSnapshot {
   readonly isChargingHeavy: boolean;
   readonly heavyChargeRatio: number;
   readonly isPlunging: boolean;
+  readonly isFloating: boolean;
+  readonly floatRatio: number;
   readonly lastAction: string;
 }
 
@@ -307,6 +314,11 @@ export class PlayerController {
   private coyoteTicks = 0;
   private dropThroughTicks = 0;
   private isClimbing = false;
+  private buoyancyState: BuoyancyState = createInitialBuoyancyState();
+  private isFloating = false;
+  private floatRatio = 1;
+  private deflectResetBuoyancy = false;
+  private buoyancyVfxTickCounter = 0;
 
   private isDodging = false;
   private dodgeRemainingTicks = 0;
@@ -413,6 +425,8 @@ export class PlayerController {
       this.holdRight = false;
       this.holdUp = false;
       this.holdDown = false;
+      this.holdJump = false;
+      this.prevHoldJump = false;
       this.holdGuard = false;
       this.holdDeflectKey = false;
       this.isChargingHeavy = false;
@@ -488,6 +502,12 @@ export class PlayerController {
     this.sprite.setVelocity(0, 0);
     this.sprite.setAcceleration(0, 0);
     this.exitLadder();
+    this.buoyancyState = createInitialBuoyancyState();
+    this.isFloating = false;
+    this.floatRatio = 1;
+    this.deflectResetBuoyancy = false;
+    this.buoyancyVfxTickCounter = 0;
+    this.getBody().setGravityY(0);
     if (facing) this.facing = facing;
   }
 
@@ -614,6 +634,12 @@ export class PlayerController {
     this.riteCooldownTicks = 0;
     this.poiseBuffTicks = 0;
     this.veilStepCritMarkTicks = 0;
+    this.buoyancyState = createInitialBuoyancyState();
+    this.isFloating = false;
+    this.floatRatio = 1;
+    this.deflectResetBuoyancy = false;
+    this.buoyancyVfxTickCounter = 0;
+    this.getBody().setGravityY(0);
     this.dead = false;
     this.lastAction = `class:${chosen.id}`;
   }
@@ -649,6 +675,12 @@ export class PlayerController {
     this.attackFrame = -1;
     this.comboState = createComboState();
     this.inputBuffer.clear();
+    this.buoyancyState = createInitialBuoyancyState();
+    this.isFloating = false;
+    this.floatRatio = 1;
+    this.deflectResetBuoyancy = false;
+    this.buoyancyVfxTickCounter = 0;
+    this.getBody().setGravityY(0);
     this.sprite.setMaxVelocity(WALK_MAX_SPEED, 960);
     this.sprite.setDragX(WALK_DRAG);
     this.lastAction = 'rest_altar';
@@ -875,6 +907,7 @@ export class PlayerController {
     // Handle active Plunge Attack descent & ground impact
     if (this.isPlunging) {
       this.plungeTicks += 1;
+      this.sprite.setMaxVelocity(WALK_MAX_SPEED, 960);
       this.sprite.setAccelerationX(0);
       this.sprite.setVelocityX(0);
       this.sprite.setVelocityY(PLUNGE_VELOCITY_Y);
@@ -906,6 +939,73 @@ export class PlayerController {
     // 2. Ladder climbing state
     this.stepLadderMovement(body);
 
+    // 2.5 Buoyancy physics (apex hang + orbital glide)
+    const buoyancyResult = computeBuoyancyStep(
+      this.buoyancyState,
+      {
+        vy: body.velocity.y,
+        onGround,
+        isClimbing: this.isClimbing,
+        holdJump: this.holdJump,
+        isPlunging: this.isPlunging,
+        isDodging: this.isDodging,
+        isHitstun: this.hitstunTicks > 0,
+        deflectTriggered: this.deflectResetBuoyancy,
+      },
+      1000 / 60,
+    );
+    this.deflectResetBuoyancy = false;
+    this.buoyancyState = buoyancyResult.nextState;
+    this.isFloating = buoyancyResult.isFloating;
+    this.floatRatio = buoyancyResult.floatRatio;
+
+    if (!this.isClimbing) {
+      const worldGravityY = this.scene.physics.world.gravity.y;
+      body.setGravityY((buoyancyResult.gravityScale - 1) * worldGravityY);
+      if (
+        buoyancyResult.maxFallSpeedPxPerSec !== null &&
+        body.velocity.y > buoyancyResult.maxFallSpeedPxPerSec
+      ) {
+        this.sprite.setVelocityY(buoyancyResult.maxFallSpeedPxPerSec);
+      }
+    } else {
+      body.setGravityY(0);
+    }
+
+    if (this.isFloating) {
+      this.buoyancyVfxTickCounter += 1;
+      if (this.buoyancyVfxTickCounter % 3 === 1) {
+        this.vfx?.triggerBuoyancyGlide(
+          this.sprite.x,
+          body.bottom,
+          this.facing,
+          this.floatRatio,
+          {
+            textureKey: this.sprite.texture.key,
+            frame: this.sprite.frame?.name,
+            spawnAfterimage: this.buoyancyVfxTickCounter % 6 === 1,
+          },
+        );
+      }
+    } else {
+      this.buoyancyVfxTickCounter = 0;
+      if (
+        buoyancyResult.isApexHang &&
+        !onGround &&
+        !this.isClimbing &&
+        !this.isPlunging &&
+        this.tickCount % 6 === 0
+      ) {
+        this.vfx?.triggerBuoyancyMotes(
+          this.sprite.x,
+          body.bottom - 6,
+          1,
+          18,
+          this.facing,
+        );
+      }
+    }
+
     // 3. Hold-Guard state
     const canDefend =
       !this.isDodging &&
@@ -920,6 +1020,10 @@ export class PlayerController {
 
     // 4. Horizontal movement kinematics
     if (!this.isDodging && !this.isClimbing && !this.isPlunging) {
+      this.sprite.setMaxVelocity(
+        WALK_MAX_SPEED * buoyancyResult.airControlMultiplier,
+        buoyancyResult.maxFallSpeedPxPerSec ?? 960,
+      );
       const canMove =
         !this.interference.isOverloaded &&
         this.hitstunTicks === 0 &&
@@ -932,12 +1036,13 @@ export class PlayerController {
           : this.attackFrame >= 0
             ? 0.25
             : 1.0;
+      const effectiveAccel = WALK_ACCEL * accelScale * buoyancyResult.airControlMultiplier;
 
       if (canMove && this.holdLeft) {
-        this.sprite.setAccelerationX(-WALK_ACCEL * accelScale);
+        this.sprite.setAccelerationX(-effectiveAccel);
         if (this.attackFrame < 0 && !this.isChargingHeavy) this.facing = -1;
       } else if (canMove && this.holdRight) {
-        this.sprite.setAccelerationX(WALK_ACCEL * accelScale);
+        this.sprite.setAccelerationX(effectiveAccel);
         if (this.attackFrame < 0 && !this.isChargingHeavy) this.facing = 1;
       } else {
         this.sprite.setAccelerationX(0);
@@ -1054,8 +1159,12 @@ export class PlayerController {
 
   private enterLadder(ladder: Phaser.Geom.Rectangle): void {
     this.isClimbing = true;
+    this.buoyancyState = createInitialBuoyancyState();
+    this.isFloating = false;
+    this.floatRatio = 1;
     const body = this.getBody();
     body.setAllowGravity(false);
+    body.setGravityY(0);
     this.sprite.setVelocity(0, 0);
     this.sprite.setAcceleration(0, 0);
     this.sprite.setX(Phaser.Math.Linear(this.sprite.x, ladder.centerX, 0.35));
@@ -1184,6 +1293,7 @@ export class PlayerController {
       this.plungeTicks = 0;
       this.attackKind = 'plunge';
       this.comboState = resetCombo();
+      this.sprite.setMaxVelocity(WALK_MAX_SPEED, 960);
       this.sprite.setVelocity(0, PLUNGE_VELOCITY_Y);
       this.audio?.playSlash('heavy');
       this.lastAction = 'attack:plunge';
@@ -1527,6 +1637,7 @@ export class PlayerController {
 
     const centerY = this.getBody().center.y;
     if (res.outcome === 'deflected') {
+      this.deflectResetBuoyancy = true;
       this.audio?.playDeflect();
       this.vfx?.triggerDeflectSparks(this.sprite.x + this.facing * 18, centerY - 6, this.facing);
       this.lastAction = 'deflect_success';
@@ -1678,6 +1789,8 @@ export class PlayerController {
         ? Math.min(1, this.heavyChargeFrames / MAX_HEAVY_CHARGE_FRAMES)
         : 0,
       isPlunging: this.isPlunging,
+      isFloating: this.isFloating,
+      floatRatio: Number(this.floatRatio.toFixed(3)),
       lastAction: this.lastAction,
     };
   }

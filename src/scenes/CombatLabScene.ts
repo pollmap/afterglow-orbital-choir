@@ -37,6 +37,7 @@ import {
   InputManager,
   type InputFrameSnapshot,
 } from '../infrastructure/input/InputManager';
+import { TouchControlsOverlay } from '../ui/TouchControlsOverlay';
 import {
   COMBAT_LAB_SCENE_KEY,
   TITLE_CLASS_SELECT_SCENE_KEY,
@@ -54,7 +55,9 @@ export interface AfterglowLabStateSnapshot {
   readonly weaponId: string;
   readonly riteId: string;
   readonly astrolabeTier: AstrolabeTier;
-  readonly activeDevice: 'kbm' | 'gamepad';
+  readonly activeDevice: 'kbm' | 'gamepad' | 'touch';
+  readonly touchUiVisible: boolean;
+  readonly isFloating: boolean;
   readonly comboStep: number;
   readonly lastAttackKind: string;
   readonly lastAction: string;
@@ -146,6 +149,7 @@ export class CombatLabScene extends Phaser.Scene {
   private audio!: GothicAudioEngine;
   private detachAutoUnlock: (() => void) | null = null;
   private inputManager!: InputManager;
+  private touchControls!: TouchControlsOverlay;
   private parallax!: ParallaxLightingController;
   private vfx!: GothicVfxManager;
   private player!: PlayerController;
@@ -157,6 +161,7 @@ export class CombatLabScene extends Phaser.Scene {
   private beamTelegraph!: Phaser.GameObjects.Sprite;
   private beamGroundSigil: Phaser.GameObjects.Sprite | null = null;
   private platformVisuals: Phaser.GameObjects.TileSprite[] = [];
+  private belowFloorBackdrop: Phaser.GameObjects.Graphics | null = null;
   private platformGroup!: Phaser.Physics.Arcade.StaticGroup;
 
   private titleText!: Phaser.GameObjects.Text;
@@ -201,7 +206,7 @@ export class CombatLabScene extends Phaser.Scene {
   private hitStopAccumulatorMs = 0;
   private lastSwingIdHit = -1;
   private lastDeflectProcessedTick = -1;
-  private activeDevice: 'kbm' | 'gamepad' = 'kbm';
+  private activeDevice: 'kbm' | 'gamepad' | 'touch' = 'kbm';
   private lastAction = 'reset';
   private currentEnemyAnim = '';
   private cleanedUp = false;
@@ -243,6 +248,10 @@ export class CombatLabScene extends Phaser.Scene {
     this.audio.setMusicState('causeway', 0.8);
 
     this.inputManager = new InputManager({ targetElement: this.game.canvas });
+    this.touchControls = new TouchControlsOverlay({
+      container: '#game',
+      inputManager: this.inputManager,
+    });
 
     this.parallax = new ParallaxLightingController(this, {
       worldWidth: 1280,
@@ -311,9 +320,20 @@ export class CombatLabScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.DESTROY, this.handleShutdown, this);
 
     this.resetLabState();
+    this.handleScaleResize();
     this.refreshVisuals();
     this.refreshHudText();
+    this.updatePortraitCameraFraming();
     this.publishStateSnapshot();
+  }
+
+  private updatePortraitCameraFraming(): void {
+    const w = this.scale.width || 1280;
+    const h = this.scale.height || 720;
+    if (w < h) {
+      const midX = Math.max(540, Math.min(740, (this.player.sprite.x + ENEMY_SPAWN_X) * 0.5));
+      this.cameras.main.centerOn(midX, 360);
+    }
   }
 
   private buildArenaGeometry(): void {
@@ -346,6 +366,19 @@ export class CombatLabScene extends Phaser.Scene {
     addStonePlatform(640, 676, 1280, 44);
     addStonePlatform(470, 562, 358, 16);
     addStonePlatform(920, 454, 282, 16);
+
+    // Subterranean stone foundation & abyssal fade below y=720 for tall portrait viewports
+    const foundation = this.add
+      .tileSprite(-400, 720, 2080, 960, platTexKey)
+      .setOrigin(0, 0)
+      .setDepth(7)
+      .setTint(0x161922);
+    this.platformVisuals.push(foundation);
+    this.belowFloorBackdrop = this.add.graphics().setDepth(7.5);
+    this.belowFloorBackdrop.fillGradientStyle(0x0b0e14, 0x0b0e14, 0x0b0e14, 0x0b0e14, 0.25, 0.25, 1, 1);
+    this.belowFloorBackdrop.fillRect(-400, 720, 2080, 280);
+    this.belowFloorBackdrop.fillStyle(0x0b0e14, 1);
+    this.belowFloorBackdrop.fillRect(-400, 980, 2080, 2400);
 
     // Texture-backed rain puddle & orbital beam telegraph sprites
     if (!this.textures.exists('__lab_rain_puddle__')) {
@@ -421,6 +454,7 @@ export class CombatLabScene extends Phaser.Scene {
         stroke: '#090b10',
         strokeThickness: 3,
       })
+      .setScrollFactor(0)
       .setDepth(60);
 
     this.subtitleText = this.add
@@ -433,6 +467,7 @@ export class CombatLabScene extends Phaser.Scene {
         stroke: '#090b10',
         strokeThickness: 2,
       })
+      .setScrollFactor(0)
       .setDepth(60);
 
     this.statusText = this.add
@@ -446,10 +481,11 @@ export class CombatLabScene extends Phaser.Scene {
         strokeThickness: 2,
         lineSpacing: 6,
       })
+      .setScrollFactor(0)
       .setDepth(60);
 
     this.enemyHpText = this.add
-      .text(24, 670, '', {
+      .text(1256, 56, '', {
         fontFamily: 'AfterglowSerif, Georgia, serif',
         fontSize: '13px',
         color: '#f0cb82',
@@ -458,11 +494,12 @@ export class CombatLabScene extends Phaser.Scene {
         stroke: '#090b10',
         strokeThickness: 3,
       })
-      .setOrigin(0, 1)
+      .setOrigin(1, 0)
+      .setScrollFactor(0)
       .setDepth(60);
 
     this.controlsHelpText = this.add
-      .text(24, 636, '', {
+      .text(640, 712, '', {
         fontFamily: 'AfterglowSans, monospace',
         fontSize: '11px',
         color: '#dbe4f0',
@@ -471,7 +508,8 @@ export class CombatLabScene extends Phaser.Scene {
         stroke: '#090b10',
         strokeThickness: 2,
       })
-      .setOrigin(0, 1)
+      .setOrigin(0.5, 1)
+      .setScrollFactor(0)
       .setDepth(60);
 
     this.backBtnText = this.add
@@ -483,6 +521,7 @@ export class CombatLabScene extends Phaser.Scene {
         padding: { left: 10, right: 10, top: 6, bottom: 6 },
       })
       .setOrigin(1, 0)
+      .setScrollFactor(0)
       .setDepth(61)
       .setInteractive({ useHandCursor: true });
 
@@ -497,21 +536,80 @@ export class CombatLabScene extends Phaser.Scene {
     if (this.cleanedUp) return;
     const w = Math.max(320, Math.round(gameSize?.width ?? this.scale.width ?? 1280));
     const h = Math.max(240, Math.round(gameSize?.height ?? this.scale.height ?? 720));
+    const cam = this.cameras.main;
+    cam.setBounds(0, 0, 1280, 720);
+    cam.stopFollow();
+    if (w < h) {
+      const zoom = Math.max(0.65, Math.min(1.0, w / 1080));
+      cam.setZoom(zoom);
+      const midX = Math.max(540, Math.min(740, (this.player.sprite.x + ENEMY_SPAWN_X) * 0.5));
+      cam.centerOn(midX, 360);
+    } else {
+      cam.setZoom(1.0);
+      cam.centerOn(640, 360);
+    }
+    this.parallax?.resize(w, h);
     this.layoutLabTexts(w, h);
   };
 
+  private placeHudText(
+    obj: Phaser.GameObjects.Text,
+    sx: number,
+    sy: number,
+    zoom: number,
+    cx: number,
+    cy: number,
+  ): void {
+    obj
+      .setScrollFactor(0)
+      .setScale(1 / zoom)
+      .setPosition(cx + (sx - cx) / zoom, cy + (sy - cy) / zoom);
+  }
+
   private layoutLabTexts(width: number, height: number): void {
-    const wrapW = Math.max(280, width - 48);
-    this.subtitleText?.setWordWrapWidth(Math.max(260, width - 240));
+    const isPortrait = width < height;
+    const zoom = isPortrait ? Math.max(0.65, Math.min(1.0, width / 1080)) : 1.0;
+    const cx = width * 0.5;
+    const cy = height * 0.5;
+    const padX = isPortrait ? 16 : 24;
+    const wrapW = Math.min(540, width - padX * 2);
+
+    this.titleText?.setWordWrapWidth(Math.max(200, width - 160));
+    this.subtitleText?.setWordWrapWidth(Math.max(220, Math.min(540, width - 170)));
     this.statusText?.setWordWrapWidth(wrapW);
     this.enemyHpText?.setWordWrapWidth(wrapW);
-    this.controlsHelpText?.setWordWrapWidth(wrapW);
-    this.backBtnText?.setPosition(width - 24, 20);
+    this.controlsHelpText?.setWordWrapWidth(Math.max(260, width - 48));
 
-    const hpY = Math.min(670, height - 16);
-    this.enemyHpText?.setPosition(24, hpY);
-    const hpH = this.enemyHpText ? this.enemyHpText.height : 28;
-    this.controlsHelpText?.setPosition(24, hpY - hpH - 6);
+    if (this.titleText) this.placeHudText(this.titleText, padX, 14, zoom, cx, cy);
+    if (this.backBtnText) this.placeHudText(this.backBtnText, width - padX, 16, zoom, cx, cy);
+    const titleH = (this.titleText?.height ?? 28) / zoom;
+    const subY = 14 + titleH + 6;
+    if (this.subtitleText) {
+      this.placeHudText(this.subtitleText, padX, subY, zoom, cx, cy);
+    }
+    const subH = (this.subtitleText?.height ?? 22) / zoom;
+    const subBottom = subY + subH + 6;
+    if (this.statusText) {
+      this.placeHudText(this.statusText, padX, subBottom, zoom, cx, cy);
+    }
+    if (this.enemyHpText) {
+      if (isPortrait) {
+        this.enemyHpText.setOrigin(0, 0);
+        const statusH = (this.statusText?.height ?? 62) / zoom;
+        const statusBottom = subBottom + statusH + 8;
+        this.placeHudText(this.enemyHpText, padX, statusBottom, zoom, cx, cy);
+      } else {
+        this.enemyHpText.setOrigin(1, 0);
+        this.placeHudText(this.enemyHpText, width - padX, 54, zoom, cx, cy);
+      }
+    }
+
+    const touchVisible = this.inputManager.isTouchUiVisible();
+    if (this.controlsHelpText) {
+      this.controlsHelpText.setVisible(!touchVisible);
+      this.controlsHelpText.setOrigin(0.5, 1);
+      this.placeHudText(this.controlsHelpText, width * 0.5, height - 8, zoom, cx, cy);
+    }
   }
 
   private bindLabKeys(): void {
@@ -653,6 +751,7 @@ export class CombatLabScene extends Phaser.Scene {
 
     this.refreshVisuals();
     this.refreshHudText();
+    this.updatePortraitCameraFraming();
     this.publishStateSnapshot();
   }
 
@@ -1011,13 +1110,19 @@ export class CombatLabScene extends Phaser.Scene {
       this.enemyVeil.isBroken && this.astrolabeTier < 2 ? 2 : this.astrolabeTier;
     const enemyTitle = selectTieredText(AURIEL_LORE, effectiveEnemyTier).title;
 
-    this.titleText.setText(`AFTERGLOW // ${tierInfo.label}`);
+    this.titleText.setText(`전투 수련장 · ${tierInfo.label}`);
     this.titleText.setColor(this.astrolabeTier >= 2 ? '#7dd3fc' : '#e6d5a9');
+    const touchMode = this.inputManager.isTouchUiVisible() || this.activeDevice === 'touch';
     this.subtitleText.setText(
-      this.astrolabeTier >= 2
-        ? `황동 성좌의 실험실 — [${this.inputManager.getPromptLabel('astrolabe_tier')}] 층위 · [F2] 천공 경보 · [1-6] 직군 전환`
-        : `성벽 수련장 — [1-6] 순례자 · [${this.inputManager.getPromptLabel('astrolabe_tier')}] 성좌의 관찰 · [F2] 하늘 기상`,
+      touchMode
+        ? this.astrolabeTier >= 2
+          ? '황동 성좌의 수련장 · 터치 조작 활성'
+          : '성벽 수련장 · 좌측 이동 · 우측 공격 · 도약(홀드 부유) · 방어'
+        : this.astrolabeTier >= 2
+          ? `황동 성좌의 수련장 — [${this.inputManager.getPromptLabel('astrolabe_tier')}] 층위 · [F2] 천공 경보 · [1-6] 직군 전환`
+          : `성벽 수련장 — [1-6] 순례자 · [${this.inputManager.getPromptLabel('astrolabe_tier')}] 성좌의 관찰 · [F2] 하늘 기상`,
     );
+    this.backBtnText.setText(touchMode ? '타이틀로' : '[ESC] 타이틀로 돌아가기');
 
     this.enemyLabel.setText(enemyTitle);
 
@@ -1098,25 +1203,63 @@ export class CombatLabScene extends Phaser.Scene {
 
   private refreshHudText(): void {
     const snap = this.player.getSnapshot();
-    const riposteNote = this.isEnemyRiposteInRange(88)
-      ? `  ★ 치명타 가능 [${this.inputManager.getPromptLabel('light_attack')}]`
+    const touchUiVisible = this.inputManager.isTouchUiVisible();
+    const isTouch = touchUiVisible || this.activeDevice === 'touch';
+    const skyLabelKo =
+      this.skyAlert.stage === 'pruning'
+        ? '가지치기의 천벌'
+        : this.skyAlert.stage === 'gaze'
+          ? '응시의 식'
+          : '은총';
+    const deviceLabelKo =
+      this.activeDevice === 'touch'
+        ? '터치 패드'
+        : this.activeDevice === 'gamepad'
+          ? '게임패드'
+          : '키보드·마우스';
+    const riposteHint = this.isEnemyRiposteInRange(88)
+      ? isTouch
+        ? '  ★ 치명타 가능'
+        : `  ★ 치명타 가능 [${this.inputManager.getPromptLabel('light_attack')}]`
       : '';
+    const cdSec = Math.ceil(snap.riteCooldownFrames / 60);
+    const riteCooldownLabel = cdSec <= 0 ? '준비' : `재사용 ${cdSec}초`;
+
     this.statusText.setText([
-      `출신: ${snap.classNameKo} (${snap.weaponMythName})  |  콤보: ${snap.comboStep + 1}/3  |  입력: ${this.activeDevice.toUpperCase()}`,
+      `출신: ${snap.classNameKo} (${snap.weaponMythName})  |  콤보: ${snap.comboStep + 1}/3  |  입력: ${deviceLabelKo}`,
       `HP: ${snap.hp}/${snap.maxHp}  기력: ${snap.stamina}/${snap.maxStamina}  공명: ${snap.interference}/${snap.maxInterference}${snap.isOverloaded ? ' [과부하!]' : ''}`,
-      `성술: ${snap.riteMythName} (재사용 ${Math.ceil(snap.riteCooldownFrames / 60)}s)  |  성유: ${snap.healCharges}/${snap.maxHealCharges}  |  하늘: ${this.skyAlert.stage}${riposteNote}`,
+      `성술: ${snap.riteMythName} (${riteCooldownLabel})  |  성유: ${snap.healCharges}/${snap.maxHealCharges}  |  하늘: ${skyLabelKo}${riposteHint}`,
     ]);
 
     this.enemyHpText.setText(
       `대상 HP: ${this.enemyHp}/${this.enemyMaxHp}  |  체간: ${this.enemyPosture}/${this.enemyMaxPosture}  |  장막: ${Math.round(this.enemyVeil.currentIntegrity)}/${this.enemyVeil.maxIntegrity}${this.enemyVeil.isBroken ? ' [장막 파열!]' : ''}`,
     );
 
-    this.controlsHelpText.setText(
-      `[1-6] 출신  [WASD] 이동/낙하공격  [${this.inputManager.getPromptLabel('jump')}] 점프  [${this.inputManager.getPromptLabel('dodge')}] 회피  [${this.inputManager.getPromptLabel('light_attack')}] 콤보·치명타  [${this.inputManager.getPromptLabel('heavy_attack')}] 차지강공격  [${this.inputManager.getPromptLabel('guard_parry')}] 패리·방어  [${this.inputManager.getPromptLabel('rite')}] 성술  [${this.inputManager.getPromptLabel('heal')}] 성유  [${this.inputManager.getPromptLabel('astrolabe_tier')}] 진단  [F2] 하늘  [Backspace] 초기화`,
-    );
-    const hpY = Math.min(670, (this.scale.height || 720) - 16);
-    this.enemyHpText.setPosition(24, hpY);
-    this.controlsHelpText.setPosition(24, hpY - this.enemyHpText.height - 6);
+    if (!touchUiVisible) {
+      this.controlsHelpText.setText(
+        `[1-6] 출신  [WASD] 이동/낙하공격  [${this.inputManager.getPromptLabel('jump')}] 점프  [${this.inputManager.getPromptLabel('dodge')}] 회피  [${this.inputManager.getPromptLabel('light_attack')}] 콤보·치명타  [${this.inputManager.getPromptLabel('heavy_attack')}] 차지강공격  [${this.inputManager.getPromptLabel('guard_parry')}] 패리·방어  [${this.inputManager.getPromptLabel('rite')}] 성술  [${this.inputManager.getPromptLabel('heal')}] 성유  [${this.inputManager.getPromptLabel('astrolabe_tier')}] 진단  [F2] 하늘  [Backspace] 초기화`,
+      );
+    }
+
+    const playerBody = this.player.getBody();
+    this.touchControls?.update({
+      visible: touchUiVisible,
+      astrolabeTier: this.astrolabeTier,
+      interactPrompt: null,
+      riteReady:
+        !snap.isOverloaded &&
+        snap.interference >= snap.riteCost &&
+        snap.riteCooldownFrames === 0,
+      riteCooldownPct: Math.round(
+        (snap.riteCooldownFrames / Math.max(1, snap.riteMaxCooldownFrames)) * 100,
+      ),
+      healCharges: snap.healCharges,
+      isFloating: snap.isFloating,
+      isAirborne: !playerBody.blocked.down && !snap.isClimbing,
+      isChargingHeavy: snap.isChargingHeavy,
+    });
+
+    this.layoutLabTexts(this.scale.width || 1280, this.scale.height || 720);
   }
 
   private publishStateSnapshot(): void {
@@ -1130,6 +1273,8 @@ export class CombatLabScene extends Phaser.Scene {
       riteId: snap.riteId,
       astrolabeTier: this.astrolabeTier,
       activeDevice: this.activeDevice,
+      touchUiVisible: this.inputManager.isTouchUiVisible(),
+      isFloating: snap.isFloating,
       comboStep: snap.comboStep,
       lastAttackKind: snap.lastAttackKind,
       lastAction: snap.lastAction !== 'idle' ? snap.lastAction : this.lastAction,
@@ -1201,6 +1346,7 @@ export class CombatLabScene extends Phaser.Scene {
     for (const k of this.classKeys) k.destroy();
     this.classKeys = [];
 
+    this.touchControls?.destroy();
     this.inputManager?.destroy();
     this.player?.destroy();
     this.enemySprite?.destroy();
@@ -1211,6 +1357,8 @@ export class CombatLabScene extends Phaser.Scene {
     this.beamGroundSigil = null;
     for (const ts of this.platformVisuals) ts.destroy();
     this.platformVisuals = [];
+    this.belowFloorBackdrop?.destroy();
+    this.belowFloorBackdrop = null;
     this.vfx?.destroy();
     this.parallax?.destroy();
   }

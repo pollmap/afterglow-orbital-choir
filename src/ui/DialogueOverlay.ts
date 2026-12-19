@@ -1,4 +1,5 @@
 import './styles/gothic-hud.css';
+import './styles/gothic-polish.css';
 import dialoguesData from '../data/dialogue/vs-dialogues.json';
 import factionsData from '../data/factions/human-factions.json';
 import { selectTieredText, type AstrolabeTier, type StoryState } from '../domain/quests/StoryState';
@@ -148,6 +149,8 @@ function getFactionCrestSvg(factionId: string): string {
       return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c-4 4-6 8-6 11a6 6 0 0 0 12 0c0-3-2-7-6-11z"/></svg>';
     case 'high_curia':
       return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18h16M6 18l2-9 4 4 4-4 2 9"/></svg>';
+    case 'notice':
+      return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12l2 2v14l-2 2H6l-2-2V5l2-2z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>';
     default:
       return '<svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="12,3 20,12 12,21 4,12"/><circle cx="12" cy="12" r="2.5"/></svg>';
   }
@@ -421,6 +424,17 @@ export class DialogueOverlay {
 
   private setPortrait(portraitId: string, factionId: string, altLabel: string): void {
     this.portraitFrameEl.innerHTML = '';
+    if (portraitId === 'notice') {
+      const img = document.createElement('img');
+      img.className = 'ag-dialogue-portrait-img';
+      img.src = resolveAssetUrl('assets/ui/icon_notice.png');
+      img.alt = altLabel;
+      img.addEventListener('error', () => {
+        this.portraitFrameEl.innerHTML = getFactionCrestSvg('notice');
+      });
+      this.portraitFrameEl.appendChild(img);
+      return;
+    }
     if (PORTRAIT_IDS.has(portraitId)) {
       const img = document.createElement('img');
       img.className = 'ag-dialogue-portrait-img';
@@ -531,7 +545,7 @@ export class DialogueOverlay {
     this.setPortrait('mora_astrolabe', 'mora_astrolabe', '황동 성좌의');
     this.speakerEl.textContent = L07_SPEC.promptTitleKo;
     this.factionEl.textContent =
-      storyState.astrolabeTier >= 2 ? 'L07_RELAY_CONTROL · 황동 성좌의 복호화' : '성문 내실 제단';
+      storyState.astrolabeTier >= 2 ? '성문 내실 제단 · 황동 성좌의 복호화' : '성문 내실 제단';
 
     if (storyState.l07Choice === 'seal' || storyState.l07Choice === 'restore') {
       const existing = L07_SPEC.options.find((o) => o.id === storyState.l07Choice);
@@ -570,7 +584,7 @@ export class DialogueOverlay {
     this.setPortrait('mora_astrolabe', 'mora_astrolabe', '황금 목자의 최후 명령');
     this.speakerEl.textContent = C01_SPEC.promptTitleKo;
     this.factionEl.textContent =
-      storyState.astrolabeTier >= 2 ? 'C01_CROWN_DOWNLINK · 최후의 선택' : '백탑의 성채 정상';
+      storyState.astrolabeTier >= 2 ? '백탑의 성채 정상 · 최후의 선택' : '백탑의 성채 정상';
 
     if (storyState.endingId) {
       const existing = C01_SPEC.options.find((o) => o.id === storyState.endingId);
@@ -663,6 +677,8 @@ export class DialogueOverlay {
       }
     }
 
+    const isTouch = this.hostRoot.classList.contains('is-touch-device');
+
     if (this.mode === 'l07_prompt' && isLastLine) {
       this.nextBtnEl.hidden = true;
       this.renderL07Choices();
@@ -670,7 +686,9 @@ export class DialogueOverlay {
       if (selectedOpt) {
         this.gamepadNav.setFocusKey(`choice:${selectedOpt.id}`);
       }
-      this.footerHintEl.textContent = '[A·D / 1·2] 선택 · [Enter / 클릭] 결정 · [Esc] 보류';
+      this.footerHintEl.textContent = isTouch
+        ? '원하는 선택지를 눌러 결정하세요'
+        : '[A·D / 1·2] 선택 · [Enter / 클릭] 결정 · [Esc] 보류';
       return;
     }
 
@@ -681,13 +699,17 @@ export class DialogueOverlay {
       if (selectedOpt) {
         this.gamepadNav.setFocusKey(`choice:${selectedOpt.id}`);
       }
-      this.footerHintEl.textContent = '[A·D / 1·2·3] 결말 선택 · [Enter / 클릭] 확정 · [Esc] 보류';
+      this.footerHintEl.textContent = isTouch
+        ? '원하는 결말 선택지를 눌러 확정하세요'
+        : '[A·D / 1·2·3] 결말 선택 · [Enter / 클릭] 확정 · [Esc] 보류';
       return;
     }
 
     this.nextBtnEl.hidden = false;
     this.nextBtnEl.textContent = isLastLine ? '마치기' : '계속';
-    this.footerHintEl.textContent = '[E / Space / Enter / 클릭] 계속 · [Esc] 닫기';
+    this.footerHintEl.textContent = isTouch
+      ? '창을 눌러 다음으로 · 닫기 버튼으로 종료'
+      : '[E / Space / Enter / 클릭] 계속 · [Esc] 닫기';
     this.gamepadNav.syncFocus(false);
   }
 

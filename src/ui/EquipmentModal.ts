@@ -1,4 +1,5 @@
 import './styles/gothic-hud.css';
+import './styles/gothic-polish.css';
 import classesData from '../data/progression/starting-classes.json';
 import weaponsData from '../data/combat/weapons-and-rites.json';
 import worldGraphData from '../data/world/world-graph.json';
@@ -18,6 +19,7 @@ export interface EquipmentModalContext {
   readonly equippedWeaponId: string;
   readonly equippedRiteId: string;
   readonly astrolabeTier?: AstrolabeTier;
+  readonly activeDevice?: 'kbm' | 'gamepad' | 'touch';
   readonly onEquipWeapon: (id: string) => void;
   readonly onEquipRite: (id: string) => void;
   readonly onUiHover?: () => void;
@@ -134,6 +136,7 @@ export class EquipmentModal {
   private readonly hostRoot: HTMLElement;
   private readonly ownsHostRoot: boolean;
   private readonly backdropEl: HTMLDivElement;
+  private readonly subtitleEl: HTMLDivElement;
   private readonly bodyEl: HTMLDivElement;
   private readonly closeBtnEl: HTMLButtonElement;
   private readonly gamepadNav: GamepadUiNav;
@@ -166,7 +169,7 @@ export class EquipmentModal {
         <header class="ag-altar-header">
           <div class="ag-altar-title-group">
             <div class="ag-altar-title">무장 및 순례자 상태</div>
-            <div class="ag-altar-subtitle">[Tab / I / Esc] 닫기 · 해금한 무기와 성술을 즉시 교체합니다</div>
+            <div class="ag-altar-subtitle" data-el="subtitle">[Tab / I / Esc] 닫기 · 해금한 무기와 성술을 즉시 교체합니다</div>
           </div>
           <button type="button" class="ag-btn" data-el="close-btn" data-gp-key="equip-close">[Esc] 닫기</button>
         </header>
@@ -176,6 +179,7 @@ export class EquipmentModal {
 
     this.hostRoot.appendChild(this.backdropEl);
 
+    this.subtitleEl = this.q<HTMLDivElement>('subtitle');
     this.bodyEl = this.q<HTMLDivElement>('body');
     this.closeBtnEl = this.q<HTMLButtonElement>('close-btn');
 
@@ -247,6 +251,14 @@ export class EquipmentModal {
       this.hostRoot.classList.remove('theme-tier-0', 'theme-tier-1', 'theme-tier-2', 'theme-tier-3');
       this.hostRoot.classList.add(`theme-tier-${tier}`);
     }
+
+    const isTouch =
+      ctx.activeDevice === 'touch' ||
+      (ctx.activeDevice === undefined && this.hostRoot.classList.contains('is-touch-device'));
+    this.subtitleEl.textContent = isTouch
+      ? '해금한 무기와 성술을 눌러 즉시 교체합니다'
+      : '[Tab / I / Esc] 닫기 · 해금한 무기와 성술을 즉시 교체합니다';
+    this.closeBtnEl.textContent = isTouch ? '닫기' : '[Esc] 닫기';
 
     this.backdropEl.classList.add('is-open');
     this.gamepadNav.resetFocus();
@@ -396,8 +408,14 @@ export class EquipmentModal {
 
       const icon = document.createElement('img');
       icon.className = 'ag-equip-icon';
-      icon.src = resolveAssetUrl('assets/ui/icon_altar.png');
+      icon.src = resolveAssetUrl(`assets/ui/rites/${rite.id}.png`);
       icon.alt = rite.mythName;
+      icon.addEventListener('error', () => {
+        if (!icon.dataset.fallbackApplied) {
+          icon.dataset.fallbackApplied = '1';
+          icon.src = resolveAssetUrl('assets/ui/icon_altar.png');
+        }
+      });
 
       const meta = document.createElement('div');
       meta.className = 'ag-equip-meta';

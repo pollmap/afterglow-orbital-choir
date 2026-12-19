@@ -317,6 +317,7 @@ async function assertEquipmentModalCardsClean(page: Page): Promise<void> {
       'cloister_twinblade.png',
       'meridian_greataxe.png',
       'seraphic_estoc.png',
+      'rite_bell_pulse.png',
     ];
     const imgs = Array.from(
       document.querySelectorAll<HTMLImageElement>('.ag-modal-backdrop.is-open img'),
@@ -337,8 +338,14 @@ async function assertEquipmentModalCardsClean(page: Page): Promise<void> {
   expect(result.cardCount).toBeGreaterThanOrEqual(10);
   expect(result.cardOverflows, `Equipment card horizontal overflow: ${result.cardOverflows.join('; ')}`).toEqual([]);
   expect(result.badgeOverflows, `Equipment badge clipping: ${result.badgeOverflows.join('; ')}`).toEqual([]);
-  for (const file of ['cistern_flail.png', 'cloister_twinblade.png', 'meridian_greataxe.png', 'seraphic_estoc.png']) {
-    expect(result.iconStatus[file], `Weapon icon ${file} must load with naturalWidth > 0`).toBeGreaterThan(0);
+  for (const file of [
+    'cistern_flail.png',
+    'cloister_twinblade.png',
+    'meridian_greataxe.png',
+    'seraphic_estoc.png',
+    'rite_bell_pulse.png',
+  ]) {
+    expect(result.iconStatus[file], `Equipment/Rite icon ${file} must load with naturalWidth > 0`).toBeGreaterThan(0);
   }
 }
 
@@ -383,6 +390,7 @@ test('1. Bundled Fonts, Zero External Network, Real Sprites/UI & Responsive Layo
     .toBe('wayfarer_knight');
 
   await assertViewportAndImagesClean(page, 1280, 720);
+  expect((await readState<{ touchUiVisible?: boolean }>(page))?.touchUiVisible).toBe(false);
   await page.screenshot({ path: path.join(SCREENSHOT_DIR, '01_title_class_select_1280.png') });
 
   // Open Settings / Keybind modal on Title & inspect layout
@@ -402,6 +410,8 @@ test('1. Bundled Fonts, Zero External Network, Real Sprites/UI & Responsive Layo
     .toBe('H01_BELLWETHER_HUB');
   await waitForSimTicks(page, 10);
   await assertViewportAndImagesClean(page, 1280, 720);
+  expect((await readState<{ touchUiVisible?: boolean }>(page))?.touchUiVisible).toBe(false);
+  await expect(page.locator('[data-testid="touch-controls"].is-visible')).toHaveCount(0);
   await page.screenshot({ path: path.join(SCREENSHOT_DIR, '03_h01_hub_1280.png') });
 
   // Open Equipment Modal (Tab) & verify icons/layout + zero card/badge clipping
@@ -434,6 +444,8 @@ test('1. Bundled Fonts, Zero External Network, Real Sprites/UI & Responsive Layo
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.waitForTimeout(250);
   await assertViewportAndImagesClean(page, 1920, 1080);
+  expect((await readState<{ touchUiVisible?: boolean }>(page))?.touchUiVisible).toBe(false);
+  await expect(page.locator('[data-testid="touch-controls"].is-visible')).toHaveCount(0);
   await page.screenshot({ path: path.join(SCREENSHOT_DIR, '16_hub_1920x1080.png') });
 
   await tapKey(page, 'Tab');
@@ -1164,8 +1176,10 @@ test('4. Runtime Audio Telemetry (window.__AFTERGLOW_AUDIO__) Across Title -> Hu
   await waitForSimTicks(page, 10);
 
   const finalAudio = (await readAudio(page))!;
+  expect(finalAudio.contextState).toBe('running');
   expect(finalAudio.sfxCount).toBeGreaterThan(0);
   expect(finalAudio.sfxHistory.length).toBeGreaterThan(0);
+  expect(finalAudio.bgmTransitions.length).toBeGreaterThan(0);
   const trackNames = finalAudio.bgmTransitions.map((t) => t.track);
   for (const expectedTrack of ['title', 'bellwether', 'causeway', 'boss_p1', 'boss_p2_veil_break']) {
     expect(trackNames).toContain(expectedTrack);
@@ -1267,6 +1281,18 @@ test('5. RPG Loop: Hub NPC Portrait, Altar Rest Enemy Respawn, Remnant Level-Up,
     win.__AFTERGLOW_DEBUG__?.defeatBoss();
   });
   await expect.poll(async () => (await readState<{ enemyCount: number }>(page))?.enemyCount).toBe(1);
+  for (let i = 0; i < 6; i++) {
+    const cur = await readState<{ player: { x: number }; interactablePrompt?: string | null }>(page);
+    if (cur?.interactablePrompt?.includes('성문 내실 제단 (L07)')) break;
+    if (cur && cur.player.x < 120) {
+      await page.keyboard.down('KeyD');
+      await page.waitForTimeout(90);
+      await page.keyboard.up('KeyD');
+      await waitForSimTicks(page, 4);
+    } else {
+      await waitForSimTicks(page, 4);
+    }
+  }
   await expect
     .poll(async () => (await readState<{ interactablePrompt?: string | null }>(page))?.interactablePrompt)
     .toContain('성문 내실 제단 (L07)');
@@ -1708,140 +1734,218 @@ test('6. Full 6-Zone Campaign Progression, 5 Bosses, L07 Tier 3, L08 Lift, C01 3
   monitors.assertClean();
 });
 
-async function assertNoTouchpadAndNoHudOverlap(
+async function assertMobileTouchLayoutClean(
   page: Page,
   width: number,
   height: number,
-  options: { checkModalBounds?: boolean } = {},
+  options: { checkModalBounds?: boolean; sceneKind: 'title' | 'gameplay' | 'modal' } = { sceneKind: 'gameplay' },
 ): Promise<void> {
-  await assertViewportAndImagesClean(page, width, height, options);
-  const check = await page.evaluate(() => {
-    const touchpadMatches = document.querySelectorAll(
-      '[class*="joystick"], [class*="touchpad"], [class*="dpad"], [class*="virtual-pad"], [aria-label*="조이스틱"], [aria-label*="터치패드"]',
-    ).length;
+  await assertViewportAndImagesClean(page, width, height, { checkModalBounds: options.checkModalBounds });
+
+  const check = await page.evaluate((sceneKind) => {
+    const overlaps = (a: DOMRect, b: DOMRect): boolean => {
+      if (a.width <= 0 || a.height <= 0 || b.width <= 0 || b.height <= 0) return false;
+      const xOverlap = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+      const yOverlap = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+      return xOverlap > 1 && yOverlap > 1;
+    };
 
     const vitals = document.querySelector<HTMLElement>('.ag-vitals');
     const zone = document.querySelector<HTMLElement>('.ag-zone-cluster');
-    let hudOverlap = false;
-    if (vitals && zone) {
-      const vr = vitals.getBoundingClientRect();
-      const zr = zone.getBoundingClientRect();
-      if (vr.width > 0 && zr.width > 0) {
-        const xOverlap = Math.min(vr.right, zr.right) - Math.max(vr.left, zr.left);
-        const yOverlap = Math.min(vr.bottom, zr.bottom) - Math.max(vr.top, zr.top);
-        if (xOverlap > 0 && yOverlap > 0) {
-          hudOverlap = true;
-        }
-      }
-    }
+    const hudOverlap = vitals && zone ? overlaps(vitals.getBoundingClientRect(), zone.getBoundingClientRect()) : false;
 
     const clippedControls: string[] = [];
     for (const el of Array.from(
-      document.querySelectorAll<HTMLElement>('.ag-title-cta, .ag-title-continue, .ag-title-lab-btn, .ag-icon-btn'),
+      document.querySelectorAll<HTMLElement>(
+        '.ag-title-cta, .ag-title-continue, .ag-title-lab-btn, .ag-icon-btn, [data-testid="touch-joystick"], [data-testid="touch-actions"] .ag-touch-btn',
+      ),
     )) {
       const style = window.getComputedStyle(el);
       if (style.display === 'none' || style.visibility === 'hidden') continue;
+      if (el.closest('.ag-touch-layer.is-hidden')) continue;
       const r = el.getBoundingClientRect();
       if (r.width === 0 || r.height === 0) continue;
-      if (r.left < -1 || r.right > window.innerWidth + 1) {
-        clippedControls.push(`${el.textContent?.trim() ?? 'btn'}(${Math.round(r.left)}..${Math.round(r.right)})`);
+      if (r.left < -1 || r.top < -1 || r.right > window.innerWidth + 1 || r.bottom > window.innerHeight + 1) {
+        clippedControls.push(
+          `${el.dataset.testid ?? el.textContent?.trim() ?? 'btn'}(${Math.round(r.left)},${Math.round(r.top)}..${Math.round(r.right)},${Math.round(r.bottom)})`,
+        );
       }
     }
 
-    return { touchpadMatches, hudOverlap, clippedControls };
-  });
+    let titleIssues: string[] = [];
+    if (sceneKind === 'title') {
+      const pedestal = document.querySelector<HTMLElement>('.ag-title-pedestal-plate');
+      if (!pedestal || pedestal.getBoundingClientRect().width <= 0 || pedestal.getBoundingClientRect().height <= 0) {
+        titleIssues.push('hero pedestal preview missing on mobile title');
+      }
+      const sub = document.querySelector<HTMLElement>('.ag-title-sub');
+      const panel = document.querySelector<HTMLElement>('.ag-title-panel');
+      if (sub && panel && overlaps(sub.getBoundingClientRect(), panel.getBoundingClientRect())) {
+        titleIssues.push('title subtitle overlaps class selection panel');
+      }
+      const visibleText = document.body.innerText;
+      if (visibleText.includes('[A·D') || visibleText.includes('[Q]')) {
+        titleIssues.push(`keycap leak detected on mobile title: ${visibleText.slice(0, 120)}`);
+      }
+    }
 
-  expect(check.touchpadMatches, 'Onscreen touchpads/virtual joysticks are forbidden (R3)').toBe(0);
+    let touchIssues: string[] = [];
+    const visibleTouchLayers = document.querySelectorAll('[data-testid="touch-controls"].is-visible').length;
+    if (sceneKind === 'gameplay') {
+      if (visibleTouchLayers !== 1) {
+        touchIssues.push(`expected 1 visible touch-controls layer, got ${visibleTouchLayers}`);
+      }
+      const joy = document.querySelector<HTMLElement>('[data-testid="touch-joystick"]');
+      const actions = document.querySelector<HTMLElement>('[data-testid="touch-actions"]');
+      if (!joy || !actions) {
+        touchIssues.push('missing touch-joystick or touch-actions');
+      } else {
+        const jr = joy.getBoundingClientRect();
+        if (jr.width < 44 || jr.height < 44) {
+          touchIssues.push(`joystick hit target too small: ${jr.width}x${jr.height}`);
+        }
+        const btns = Array.from(actions.querySelectorAll<HTMLElement>('.ag-touch-btn'));
+        if (btns.length < 7) {
+          touchIssues.push(`expected >= 7 touch action buttons, got ${btns.length}`);
+        }
+        for (const b of btns) {
+          const br = b.getBoundingClientRect();
+          if (br.width < 44 || br.height < 44) {
+            touchIssues.push(`button ${b.dataset.touchAction} hit target < 44px (${br.width}x${br.height})`);
+          }
+        }
+        if (overlaps(jr, actions.getBoundingClientRect())) {
+          touchIssues.push('joystick overlaps action cluster');
+        }
+        if (vitals && overlaps(jr, vitals.getBoundingClientRect())) {
+          touchIssues.push('joystick overlaps HUD vitals');
+        }
+        if (zone && overlaps(actions.getBoundingClientRect(), zone.getBoundingClientRect())) {
+          touchIssues.push('touch actions overlap HUD zone cluster');
+        }
+      }
+    } else if (sceneKind === 'modal') {
+      if (visibleTouchLayers !== 0) {
+        touchIssues.push(`touch-controls leaked over open modal (${visibleTouchLayers})`);
+      }
+    }
+
+    return { hudOverlap, clippedControls, titleIssues, touchIssues };
+  }, options.sceneKind);
+
   expect(check.hudOverlap, 'HUD vitals and zone cluster must not overlap').toBe(false);
   expect(check.clippedControls, `Clipped controls: ${check.clippedControls.join(', ')}`).toEqual([]);
+  expect(check.titleIssues, `Mobile title layout issues: ${check.titleIssues.join('; ')}`).toEqual([]);
+  expect(check.touchIssues, `Mobile touch UI issues: ${check.touchIssues.join('; ')}`).toEqual([]);
 }
 
-test('7. Mobile Portrait (390x844, 360x800), Tablet (768x1024) & Mobile Landscape (844x390) Viewports + Zero Touchpads', async ({
-  page,
+test('7. Mobile Portrait (390x844, 360x800), Tablet (768x1024) & Mobile Landscape (844x390) Viewports + Floating Touch UI', async ({
+  browser,
 }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(240_000);
+  const mobileCtx = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  const page = await mobileCtx.newPage();
   const monitors = attachStrictMonitors(page);
 
-  for (const vp of [
-    { width: 390, height: 844, slug: 'mobile_portrait_390x844', fullModalPass: true },
-    { width: 844, height: 390, slug: 'mobile_landscape_844x390', fullModalPass: true },
-    { width: 360, height: 800, slug: 'mobile_small_360x800', fullModalPass: false },
-    { width: 768, height: 1024, slug: 'tablet_portrait_768x1024', fullModalPass: false },
-  ] as const) {
-    await page.setViewportSize({ width: vp.width, height: vp.height });
-    await page.goto('/');
-    await expect
-      .poll(async () => (await readState<{ scene?: string }>(page))?.scene, { timeout: 20_000 })
-      .toBe('TitleClassSelectScene');
-    await assertBundledFontsLoaded(page);
-    await assertNoTouchpadAndNoHudOverlap(page, vp.width, vp.height);
+  try {
+    for (const vp of [
+      { width: 390, height: 844, slug: 'mobile_portrait_390x844', fullModalPass: true },
+      { width: 844, height: 390, slug: 'mobile_landscape_844x390', fullModalPass: true },
+      { width: 360, height: 800, slug: 'mobile_small_360x800', fullModalPass: false },
+      { width: 768, height: 1024, slug: 'tablet_portrait_768x1024', fullModalPass: false },
+    ] as const) {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.goto('/');
+      await expect
+        .poll(async () => (await readState<{ scene?: string }>(page))?.scene, { timeout: 20_000 })
+        .toBe('TitleClassSelectScene');
+      await assertBundledFontsLoaded(page);
+      expect((await readState<{ touchUiVisible?: boolean }>(page))?.touchUiVisible).toBe(true);
+      await assertMobileTouchLayoutClean(page, vp.width, vp.height, { sceneKind: 'title' });
 
-    if (vp.fullModalPass) {
-      if (vp.width === 844 && vp.height === 390) {
-        const startRect = await page.locator('[data-testid="btn-start-journey"]').boundingBox();
-        expect(startRect, 'Start Journey CTA must be visible on 844x390').not.toBeNull();
-        expect(startRect!.y + startRect!.height).toBeLessThanOrEqual(386);
+      if (vp.fullModalPass) {
+        if (vp.width === 844 && vp.height === 390) {
+          const startRect = await page.locator('[data-testid="btn-start-journey"]').boundingBox();
+          expect(startRect, 'Start Journey CTA must be visible on 844x390').not.toBeNull();
+          expect(startRect!.y + startRect!.height).toBeLessThanOrEqual(386);
+        }
+        await page.screenshot({ path: path.join(SCREENSHOT_DIR, `19_title_${vp.slug}.png`) });
+        await page.locator('[data-testid="btn-title-settings"]').tap();
+        await expect(page.locator('.ag-modal-backdrop.is-open')).toBeVisible();
+        await assertMobileTouchLayoutClean(page, vp.width, vp.height, { checkModalBounds: true, sceneKind: 'modal' });
+        await page.locator('.ag-modal-backdrop.is-open [data-el="close-btn"]').tap();
+        await expect(page.locator('.ag-modal-backdrop.is-open')).toHaveCount(0);
       }
-      await page.screenshot({ path: path.join(SCREENSHOT_DIR, `19_title_${vp.slug}.png`) });
-      await page.locator('[data-testid="btn-title-settings"]').click();
-      await expect(page.locator('.ag-modal-backdrop.is-open')).toBeVisible();
-      await assertNoTouchpadAndNoHudOverlap(page, vp.width, vp.height, { checkModalBounds: true });
-      await page.locator('.ag-modal-backdrop.is-open [data-el="close-btn"]').click();
-      await expect(page.locator('.ag-modal-backdrop.is-open')).toHaveCount(0);
+
+      await page.locator('[data-testid="btn-start-journey"]').tap();
+      await expect
+        .poll(async () => (await readState<{ roomId?: string }>(page))?.roomId, { timeout: 20_000 })
+        .toBe('H01_BELLWETHER_HUB');
+      await waitForSimTicks(page, 10);
+      expect((await readState<{ touchUiVisible?: boolean }>(page))?.touchUiVisible).toBe(true);
+      await assertMobileTouchLayoutClean(page, vp.width, vp.height, { sceneKind: 'gameplay' });
+
+      if (vp.fullModalPass) {
+        await page.screenshot({ path: path.join(SCREENSHOT_DIR, `20_hub_${vp.slug}.png`) });
+
+        // EquipmentModal via mobile HUD button
+        await page.locator('[data-el="equip-btn"]').tap();
+        await expect
+          .poll(async () => (await readState<{ activeModal?: string }>(page))?.activeModal, { timeout: 6000 })
+          .toBe('equipment');
+        await assertMobileTouchLayoutClean(page, vp.width, vp.height, { checkModalBounds: true, sceneKind: 'modal' });
+        await assertEquipmentModalCardsClean(page);
+        await page.locator('.ag-modal-backdrop.is-open [data-el="close-btn"]').tap();
+        await expect
+          .poll(async () => (await readState<{ activeModal?: string }>(page))?.activeModal, { timeout: 6000 })
+          .toBe('none');
+        await waitForSimTicks(page, 12);
+
+        // WorldMapModal via mobile HUD button
+        await page.locator('[data-el="map-btn"]').tap();
+        await expect
+          .poll(async () => (await readState<{ activeModal?: string }>(page))?.activeModal, { timeout: 6000 })
+          .toBe('world_map');
+        await assertMobileTouchLayoutClean(page, vp.width, vp.height, { checkModalBounds: true, sceneKind: 'modal' });
+        await page.locator('.ag-modal-backdrop.is-open [data-el="close-btn"]').tap();
+        await expect
+          .poll(async () => (await readState<{ activeModal?: string }>(page))?.activeModal, { timeout: 6000 })
+          .toBe('none');
+        await waitForSimTicks(page, 12);
+
+        // AltarModal (H01 Altar at x=816) via contextual touch interact pill
+        await walkToX(page, 816, 26, 12_000);
+        const touchInteract = page.locator('[data-testid="touch-interact"]');
+        await expect(touchInteract).toBeVisible({ timeout: 6000 });
+        const pillBox = await touchInteract.boundingBox();
+        expect(pillBox).not.toBeNull();
+        await page.touchscreen.tap(pillBox!.x + pillBox!.width * 0.5, pillBox!.y + pillBox!.height * 0.5);
+        await expect
+          .poll(async () => (await readState<{ activeModal?: string }>(page))?.activeModal, { timeout: 6000 })
+          .toBe('altar');
+        await assertMobileTouchLayoutClean(page, vp.width, vp.height, { checkModalBounds: true, sceneKind: 'modal' });
+        await page.locator('[data-tab="circuit"]').tap();
+        await assertMobileTouchLayoutClean(page, vp.width, vp.height, { checkModalBounds: true, sceneKind: 'modal' });
+        await page.locator('.ag-altar-backdrop.is-open [data-el="close-btn"]').tap();
+        await expect
+          .poll(async () => (await readState<{ activeModal?: string }>(page))?.activeModal, { timeout: 6000 })
+          .toBe('none');
+      }
     }
 
-    await page.locator('[data-testid="btn-start-journey"]').click();
-    await expect
-      .poll(async () => (await readState<{ roomId?: string }>(page))?.roomId, { timeout: 20_000 })
-      .toBe('H01_BELLWETHER_HUB');
-    await waitForSimTicks(page, 10);
-    await assertNoTouchpadAndNoHudOverlap(page, vp.width, vp.height);
+    const mobileAudio = (await readAudio(page))!;
+    expect(mobileAudio.contextState).toBe('running');
+    expect(mobileAudio.bgmTransitions.length).toBeGreaterThan(0);
+    expect(mobileAudio.sfxCount).toBeGreaterThan(0);
 
-    if (vp.fullModalPass) {
-      await page.screenshot({ path: path.join(SCREENSHOT_DIR, `20_hub_${vp.slug}.png`) });
-
-      // EquipmentModal
-      await tapKey(page, 'Tab');
-      await expect
-        .poll(async () => (await readState<{ activeModal?: string }>(page))?.activeModal, { timeout: 6000 })
-        .toBe('equipment');
-      await assertNoTouchpadAndNoHudOverlap(page, vp.width, vp.height, { checkModalBounds: true });
-      await assertEquipmentModalCardsClean(page);
-      await tapKey(page, 'Escape');
-      await expect
-        .poll(async () => (await readState<{ activeModal?: string }>(page))?.activeModal, { timeout: 6000 })
-        .toBe('none');
-      await waitForSimTicks(page, 12);
-
-      // WorldMapModal
-      await tapKey(page, 'KeyM');
-      await expect
-        .poll(async () => (await readState<{ activeModal?: string }>(page))?.activeModal, { timeout: 6000 })
-        .toBe('world_map');
-      await assertNoTouchpadAndNoHudOverlap(page, vp.width, vp.height, { checkModalBounds: true });
-      await tapKey(page, 'Escape');
-      await expect
-        .poll(async () => (await readState<{ activeModal?: string }>(page))?.activeModal, { timeout: 6000 })
-        .toBe('none');
-      await waitForSimTicks(page, 12);
-
-      // AltarModal (H01 Altar at x=816)
-      await walkToX(page, 816, 26, 12_000);
-      await tapKey(page, 'KeyE');
-      await expect
-        .poll(async () => (await readState<{ activeModal?: string }>(page))?.activeModal, { timeout: 6000 })
-        .toBe('altar');
-      await assertNoTouchpadAndNoHudOverlap(page, vp.width, vp.height, { checkModalBounds: true });
-      await page.locator('[data-tab="circuit"]').click();
-      await assertNoTouchpadAndNoHudOverlap(page, vp.width, vp.height, { checkModalBounds: true });
-      await tapKey(page, 'Escape');
-      await expect
-        .poll(async () => (await readState<{ activeModal?: string }>(page))?.activeModal, { timeout: 6000 })
-        .toBe('none');
-    }
+    monitors.assertClean();
+  } finally {
+    await mobileCtx.close();
   }
-
-  monitors.assertClean();
 });
 
 test('8. Full Gamepad UI Navigation Across Title, Settings, Equipment, WorldMap, Dialogue & Altar', async ({
@@ -2071,5 +2175,236 @@ test('8. Full Gamepad UI Navigation Across Title, Settings, Equipment, WorldMap,
     monitors.assertClean();
   } finally {
     await padContext.close();
+  }
+});
+
+test('9. Mobile Touch Interactions: Pointer Joystick, Jump-Hold Buoyancy (isFloating), Attack/Dodge, Korean Interact Pill & Audio (hasTouch)', async ({
+  browser,
+}) => {
+  test.setTimeout(150_000);
+  const touchCtx = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  const page = await touchCtx.newPage();
+  const cdp = await touchCtx.newCDPSession(page);
+  const monitors = attachStrictMonitors(page);
+
+  const touchDragJoystick = async (dirX: -1 | 1, durationMs: number): Promise<void> => {
+    const box = await page.locator('[data-testid="touch-joystick"]').boundingBox();
+    expect(box).not.toBeNull();
+    const cx = box!.x + box!.width * 0.5;
+    const cy = box!.y + box!.height * 0.5;
+    const tx = cx + dirX * box!.width * 0.36;
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: cx, y: cy, id: 1 }],
+    });
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [{ x: tx, y: cy, id: 1 }],
+    });
+    await page.waitForTimeout(durationMs);
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [],
+    });
+  };
+
+  const touchWalkToX = async (targetX: number, tolerancePx = 28, maxMs = 15_000): Promise<number> => {
+    const box = await page.locator('[data-testid="touch-joystick"]').boundingBox();
+    expect(box).not.toBeNull();
+    const cx = box!.x + box!.width * 0.5;
+    const cy = box!.y + box!.height * 0.5;
+    const start = Date.now();
+    let heldDir: -1 | 0 | 1 = 0;
+
+    try {
+      while (Date.now() - start < maxMs) {
+        const x = (await readState<{ player: { x: number } }>(page))?.player?.x;
+        if (typeof x === 'number') {
+          const diff = targetX - x;
+          if (Math.abs(diff) <= tolerancePx) {
+            if (heldDir !== 0) {
+              await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+              heldDir = 0;
+              await page.waitForTimeout(240);
+              continue;
+            }
+            return x;
+          }
+          const dir: -1 | 1 = diff > 0 ? 1 : -1;
+          if (Math.abs(diff) < 120) {
+            if (heldDir !== 0) {
+              await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+              heldDir = 0;
+              await page.waitForTimeout(220);
+              continue;
+            }
+            const tx = cx + dir * box!.width * 0.36;
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: cx, y: cy, id: 1 }] });
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: tx, y: cy, id: 1 }] });
+            await page.waitForTimeout(45);
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+            await page.waitForTimeout(200);
+            continue;
+          }
+          if (heldDir !== dir) {
+            if (heldDir !== 0) {
+              await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+            }
+            const tx = cx + dir * box!.width * 0.36;
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: cx, y: cy, id: 1 }] });
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: tx, y: cy, id: 1 }] });
+            heldDir = dir;
+          }
+        }
+        await page.waitForTimeout(35);
+      }
+    } finally {
+      if (heldDir !== 0) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      }
+    }
+    return (await readState<{ player: { x: number } }>(page))?.player?.x ?? Number.NaN;
+  };
+
+  const touchHoldAction = async (testId: string, holdMs: number, pollFloating = false): Promise<boolean> => {
+    const box = await page.locator(`[data-testid="${testId}"]`).boundingBox();
+    expect(box).not.toBeNull();
+    const cx = box!.x + box!.width * 0.5;
+    const cy = box!.y + box!.height * 0.5;
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: cx, y: cy, id: 2 }],
+    });
+    let sawFloat = false;
+    const start = Date.now();
+    try {
+      while (Date.now() - start < holdMs) {
+        if (pollFloating) {
+          const st = await readState<{ isFloating?: boolean }>(page);
+          if (st?.isFloating) {
+            sawFloat = true;
+            break;
+          }
+        }
+        await page.waitForTimeout(30);
+      }
+    } finally {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchEnd',
+        touchPoints: [],
+      });
+    }
+    return sawFloat;
+  };
+
+  try {
+    await page.goto('/?debug=1');
+    await expect
+      .poll(async () => (await readState<{ scene?: string }>(page))?.scene, { timeout: 20_000 })
+      .toBe('TitleClassSelectScene');
+    await page.locator('[data-testid="btn-start-journey"]').tap();
+    await expect
+      .poll(async () => (await readState<{ roomId?: string }>(page))?.roomId, { timeout: 20_000 })
+      .toBe('H01_BELLWETHER_HUB');
+    await waitForSimTicks(page, 10);
+
+    // 1. Joystick drag moves player & switches activeDevice to 'touch'
+    const startX = (await readState<{ player: { x: number } }>(page))!.player.x;
+    await touchDragJoystick(1, 360);
+    await expect
+      .poll(async () => {
+        const s = await readState<{ activeDevice?: string; player: { x: number } }>(page);
+        return s ? { dev: s.activeDevice, moved: s.player.x > startX + 24 } : null;
+      })
+      .toEqual({ dev: 'touch', moved: true });
+
+    // 2. Jump hold post-apex triggers buoyancy (isFloating === true)
+    const floated = await touchHoldAction('touch-btn-jump', 5000, true);
+    expect(floated, 'Holding touch jump button past apex must activate buoyancy (isFloating === true)').toBe(true);
+    await waitForSimTicks(page, 28);
+
+    // 3. Light attack & Dodge touch actions
+    await touchHoldAction('touch-btn-light_attack', 70);
+    await expect
+      .poll(async () => (await readState<{ lastAttackKind?: string }>(page))?.lastAttackKind, { timeout: 3000 })
+      .toBe('light');
+    await waitForSimTicks(page, 24);
+
+    const preDodgeX = (await readState<{ player: { x: number } }>(page))!.player.x;
+    const preSfxCount = (await readAudio(page))?.sfxCount ?? 0;
+    await touchHoldAction('touch-btn-dodge', 70);
+    await waitForSimTicks(page, 22);
+    const postDodgeX = (await readState<{ player: { x: number } }>(page))!.player.x;
+    expect(Math.abs(postDodgeX - preDodgeX)).toBeGreaterThan(20);
+    expect((await readAudio(page))?.sfxCount ?? 0).toBeGreaterThan(preSfxCount);
+
+    // 4. Walk with touch joystick to Marcus (x=600) -> verify Korean interact pill ('마르쿠스와 대화', no '[E]')
+    await touchWalkToX(612, 26, 15_000);
+    const interactPill = page.locator('[data-testid="touch-interact"]');
+    await expect(interactPill).toBeVisible({ timeout: 5000 });
+    const pillBox = await interactPill.boundingBox();
+    expect(pillBox, 'Contextual interact pill must stay within 390px viewport').not.toBeNull();
+    expect(pillBox!.x).toBeGreaterThanOrEqual(0);
+    expect(pillBox!.x + pillBox!.width).toBeLessThanOrEqual(390);
+    const marcusText = (await interactPill.innerText()).trim();
+    expect(marcusText).toContain('마르쿠스와 대화');
+    expect(marcusText).not.toContain('[E]');
+
+    // Tap contextual interact pill via CDP touch -> opens DialogueOverlay & hides touch overlay (zero leakage)
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: pillBox!.x + pillBox!.width * 0.5, y: pillBox!.y + pillBox!.height * 0.5, id: 3 }],
+    });
+    await page.waitForTimeout(80);
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [],
+    });
+    await expect
+      .poll(async () => (await readState<{ activeModal?: string }>(page))?.activeModal, { timeout: 5000 })
+      .toBe('dialogue');
+    await expect(page.locator('[data-testid="touch-controls"].is-visible')).toHaveCount(0);
+    await page.locator('.ag-dialogue-layer.is-open [data-el="close-btn"]').tap();
+    await expect
+      .poll(async () => (await readState<{ activeModal?: string }>(page))?.activeModal, { timeout: 5000 })
+      .toBe('none');
+    await expect(page.locator('[data-testid="touch-controls"].is-visible')).toHaveCount(1);
+
+    // 5. Warp to S01_SERVICE_TUNNEL & walk with touch joystick to Cassian (x=1160) -> verify '카시안과 대화' (proper batchim '과')
+    await page.evaluate(() => {
+      const win = window as unknown as {
+        __AFTERGLOW_DEBUG__?: { warpToRoom: (roomId: string, doorId?: string) => boolean };
+      };
+      win.__AFTERGLOW_DEBUG__?.warpToRoom('S01_SERVICE_TUNNEL', 'flooded_bulkhead');
+    });
+    await expect.poll(async () => (await readState<{ roomId?: string }>(page))?.roomId).toBe('S01_SERVICE_TUNNEL');
+    await waitForSimTicks(page, 8);
+    await touchWalkToX(1170, 32, 15_000);
+    await expect(interactPill).toBeVisible({ timeout: 5000 });
+    const cassianPillBox = await interactPill.boundingBox();
+    expect(cassianPillBox, 'Cassian interact pill must stay within 390px viewport').not.toBeNull();
+    expect(cassianPillBox!.x).toBeGreaterThanOrEqual(0);
+    expect(cassianPillBox!.x + cassianPillBox!.width).toBeLessThanOrEqual(390);
+    const cassianText = (await interactPill.innerText()).trim();
+    expect(cassianText).toContain('카시안과 대화');
+    expect(cassianText).not.toContain('[E]');
+
+    // 6. Switch to 844x390 landscape and verify touch HUD + joystick/action layout stays clean
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.waitForTimeout(200);
+    await assertMobileTouchLayoutClean(page, 844, 390, { sceneKind: 'gameplay' });
+
+    const finalAudio = (await readAudio(page))!;
+    expect(finalAudio.contextState).toBe('running');
+    expect(finalAudio.bgmTransitions.length).toBeGreaterThan(0);
+    expect(finalAudio.sfxCount).toBeGreaterThan(0);
+
+    monitors.assertClean();
+  } finally {
+    await touchCtx.close();
   }
 });

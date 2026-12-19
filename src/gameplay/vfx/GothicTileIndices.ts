@@ -662,9 +662,42 @@ export const UI_ICON_ASSETS = {
   map: { key: 'icon_map', path: 'assets/ui/icon_map.png', width: 64, height: 64 },
   equip: { key: 'icon_equip', path: 'assets/ui/icon_equip.png', width: 64, height: 64 },
   altar: { key: 'icon_altar', path: 'assets/ui/icon_altar.png', width: 64, height: 64 },
+  notice: { key: 'icon_notice', path: 'assets/ui/icon_notice.png', width: 96, height: 96 },
   crestBrassFrame: { key: 'crest_brass_frame', path: 'assets/ui/crest_brass_frame.png', width: 64, height: 64 },
   worldMapBackdrop: { key: 'world_map_backdrop', path: 'assets/ui/world_map_backdrop.png', width: 1024, height: 640 },
 } as const;
+
+export const RITE_ICON_IDS = [
+  'rite_bell_pulse',
+  'rite_golden_mend',
+  'rite_starlight_lance',
+  'rite_veil_shatter',
+  'rite_iron_vow',
+  'rite_veil_step',
+  'rite_cistern_ward',
+  'rite_prism_volley',
+  'rite_sunburst_cleave',
+  'rite_abyssal_choir',
+] as const;
+
+export type RiteIconId = (typeof RITE_ICON_IDS)[number];
+
+export const RITE_ICON_ASSETS: Readonly<Record<RiteIconId, ImageManifestEntry>> = Object.fromEntries(
+  RITE_ICON_IDS.map((id) => [
+    id,
+    {
+      id,
+      key: `rite_${id}`,
+      path: `assets/ui/rites/${id}.png`,
+      width: 96,
+      height: 96,
+    },
+  ]),
+) as Readonly<Record<RiteIconId, ImageManifestEntry>>;
+
+export function getRiteIconKey(riteId: string): string {
+  return `rite_${riteId}`;
+}
 
 export interface ParallaxBackgroundTriplet {
   readonly zone: BiomeZoneId;

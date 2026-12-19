@@ -18,6 +18,8 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: manipulation;
   background: #0d0c11;
 }
 
@@ -57,7 +59,7 @@ body {
   overflow: hidden;
 }
 
-@media (max-width: 720px), (max-height: 520px), (max-aspect-ratio: 99/100) {
+@media (max-width: 960px), (max-height: 540px), (max-aspect-ratio: 99/100) {
   .game-shell {
     width: 100%;
     height: 100%;
@@ -69,8 +71,10 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
+  touch-action: none;
 }
 
 #game canvas {
   display: block;
+  touch-action: none;
 }

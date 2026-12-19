@@ -1,4 +1,5 @@
 import './styles/gothic-hud.css';
+import './styles/gothic-polish.css';
 import {
   ALL_GAME_ACTIONS,
   formatInputSourceLabel,
@@ -8,16 +9,21 @@ import {
 } from '../domain/input/InputActions';
 import { GamepadUiNav } from './GamepadUiNav';
 
+export type TouchControlsMode = 'auto' | 'always' | 'off';
+
 export interface SettingsModalContext {
   readonly bindings: ActionBindingMap;
   readonly muted: boolean;
   readonly masterVolume: number;
   readonly reduceShake: boolean;
+  readonly touchControlsMode?: TouchControlsMode;
+  readonly activeDevice?: 'kbm' | 'gamepad' | 'touch';
   readonly onRebind: (action: GameAction, src: InputSource) => ActionBindingMap;
   readonly onResetBindings: () => ActionBindingMap;
   readonly onToggleMute: () => boolean;
   readonly onVolumeChange: (v: number) => void;
   readonly onToggleReduceShake: (v: boolean) => void;
+  readonly onTouchControlsModeChange?: (mode: TouchControlsMode) => void;
   readonly onReturnToTitle?: () => void;
   readonly onUiHover?: () => void;
   readonly onUiConfirm?: () => void;
@@ -79,6 +85,7 @@ export class SettingsModal {
   private readonly hostRoot: HTMLElement;
   private readonly ownsHostRoot: boolean;
   private readonly backdropEl: HTMLDivElement;
+  private readonly subtitleEl: HTMLDivElement;
   private readonly bodyEl: HTMLDivElement;
   private readonly closeBtnEl: HTMLButtonElement;
   private readonly gamepadNav: GamepadUiNav;
@@ -89,6 +96,7 @@ export class SettingsModal {
   private muted = false;
   private masterVolume = 0.72;
   private reduceShake = false;
+  private touchControlsMode: TouchControlsMode = 'auto';
   private listeningAction: GameAction | null = null;
   private listenArmedAtMs = 0;
   private listenCaptureRaf: number | null = null;
@@ -118,7 +126,7 @@ export class SettingsModal {
         <header class="ag-altar-header">
           <div class="ag-altar-title-group">
             <div class="ag-altar-title">순례 설정 · 조작 키 변경</div>
-            <div class="ag-altar-subtitle">원하는 항목의 [변경]을 누른 뒤 새 키보드 키·마우스·게임패드 버튼을 입력하십시오</div>
+            <div class="ag-altar-subtitle" data-el="subtitle">원하는 항목의 [변경]을 누른 뒤 새 키보드 키·마우스·게임패드 버튼을 입력하십시오</div>
           </div>
           <button type="button" class="ag-btn" data-el="close-btn" data-gp-key="settings-close">[Esc] 계속하기</button>
         </header>
@@ -128,6 +136,7 @@ export class SettingsModal {
 
     this.hostRoot.appendChild(this.backdropEl);
 
+    this.subtitleEl = this.q<HTMLDivElement>('subtitle');
     this.bodyEl = this.q<HTMLDivElement>('body');
     this.closeBtnEl = this.q<HTMLButtonElement>('close-btn');
 
@@ -299,9 +308,18 @@ export class SettingsModal {
     this.muted = ctx.muted;
     this.masterVolume = ctx.masterVolume;
     this.reduceShake = ctx.reduceShake;
+    this.touchControlsMode = ctx.touchControlsMode ?? 'auto';
     this.listeningAction = null;
     this.openFlag = true;
     this.openedAtMs = performance.now();
+
+    const isTouch =
+      ctx.activeDevice === 'touch' ||
+      (ctx.activeDevice === undefined && this.hostRoot.classList.contains('is-touch-device'));
+    this.subtitleEl.textContent = isTouch
+      ? '음향, 접근성, 터치 조작 표시 여부를 설정할 수 있습니다'
+      : '원하는 항목의 [변경]을 누른 뒤 새 키보드 키·마우스·게임패드 버튼을 입력하십시오';
+    this.closeBtnEl.textContent = isTouch ? '계속하기' : '[Esc] 계속하기';
 
     this.backdropEl.classList.add('is-open');
     this.gamepadNav.resetFocus();
@@ -389,7 +407,42 @@ export class SettingsModal {
     });
     shakeRow.append(shakeLbl, shakeBtn);
 
-    audioCard.append(audioTitle, muteRow, volRow, shakeRow);
+    const touchRow = document.createElement('div');
+    touchRow.className = 'ag-setting-row is-stacked';
+    const touchLbl = document.createElement('span');
+    touchLbl.textContent = '터치 조작 패드';
+    const touchGroup = document.createElement('div');
+    touchGroup.className = 'ag-segmented-group';
+    touchGroup.setAttribute('role', 'group');
+    touchGroup.setAttribute('aria-label', '터치 조작 패드 표시 모드');
+
+    const touchOptions: ReadonlyArray<{ readonly mode: TouchControlsMode; readonly label: string }> = [
+      { mode: 'auto', label: '자동' },
+      { mode: 'always', label: '항상 표시' },
+      { mode: 'off', label: '끄기' },
+    ];
+
+    for (const opt of touchOptions) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const active = this.touchControlsMode === opt.mode;
+      btn.className = `ag-seg-btn${active ? ' is-active' : ''}`;
+      btn.dataset.gpKey = `settings-touch-${opt.mode}`;
+      btn.dataset.touchMode = opt.mode;
+      btn.setAttribute('aria-pressed', String(active));
+      btn.textContent = opt.label;
+      btn.addEventListener('click', () => {
+        if (this.touchControlsMode === opt.mode) return;
+        this.touchControlsMode = opt.mode;
+        ctx.onTouchControlsModeChange?.(opt.mode);
+        (ctx.onUiConfirm ?? this.options.onUiConfirm)?.();
+        this.render();
+      });
+      touchGroup.appendChild(btn);
+    }
+    touchRow.append(touchLbl, touchGroup);
+
+    audioCard.append(audioTitle, muteRow, volRow, shakeRow, touchRow);
     leftCol.appendChild(audioCard);
 
     const sysCard = document.createElement('div');

@@ -3,13 +3,16 @@ import {
   formatInputSourceLabel,
   inputSourceEquals,
   rebindAction,
+  sanitizeTouchControlsMode,
   type ActionBindingMap,
   type GameAction,
+  type InputDeviceKind,
   type InputSource,
+  type TouchControlsMode,
 } from '../../domain/input/InputActions';
 import { InputBindingsRepository } from './InputBindingsRepository';
 
-export type InputDeviceKind = 'kbm' | 'gamepad';
+export type { InputDeviceKind, TouchControlsMode };
 
 export interface InputFrameSnapshot {
   readonly moveX: -1 | 0 | 1;
@@ -34,9 +37,13 @@ export interface UiEdgeSnapshot {
 export interface InputManagerOptions {
   readonly targetElement?: HTMLElement | null;
   readonly repository?: InputBindingsRepository;
+  readonly nowMs?: () => number;
 }
 
 const GAMEPAD_STICK_DEADZONE = 0.2;
+const TOUCH_AXIS_DEADZONE = 0.18;
+const TOUCH_VERTICAL_THRESHOLD = 0.45;
+const TOUCH_SYNTHETIC_MOUSE_SUPPRESS_MS = 650;
 const LMB_TAP_MAX_TICKS = 10;
 const LMB_CHARGE_START_TICK = 11;
 const LMB_CHARGE_FULL_TICKS = 48;
@@ -79,6 +86,25 @@ const GAMEPAD_PROMPT_LABELS: Readonly<Partial<Record<GameAction, string>>> = {
   astrolabe_tier: 'R3',
 };
 
+const TOUCH_PROMPT_LABELS: Readonly<Partial<Record<GameAction, string>>> = {
+  move_left: '스틱',
+  move_right: '스틱',
+  move_up: '스틱',
+  move_down: '스틱',
+  jump: '도약',
+  dodge: '회피',
+  light_attack: '약공',
+  heavy_attack: '강공',
+  guard_parry: '방어',
+  rite: '터치',
+  heal: '치유',
+  interact: '터치',
+  world_map: '지도',
+  pause: '메뉴',
+  equipment_menu: '장비',
+  astrolabe_tier: '성좌',
+};
+
 function createActionBoolRecord(initial = false): Record<GameAction, boolean> {
   const out = {} as Record<GameAction, boolean>;
   for (const action of ALL_GAME_ACTIONS) {
@@ -87,11 +113,11 @@ function createActionBoolRecord(initial = false): Record<GameAction, boolean> {
   return out;
 }
 
-function isInteractiveUiTarget(target: EventTarget | null): boolean {
+export function isInteractiveUiTarget(target: EventTarget | null): boolean {
   if (typeof Element === 'undefined' || !(target instanceof Element)) return false;
   return Boolean(
     target.closest(
-      'button, input, select, textarea, a, [role="dialog"], .ag-top-actions, .ag-zone-cluster, .ag-controls-legend',
+      'button, input, select, textarea, a, [role="dialog"], .ag-top-actions, .ag-zone-cluster, .ag-controls-legend, [data-touch-ui], .ag-touch-layer, .ag-touch-joystick, .ag-touch-btn, .ag-interact-pill',
     ),
   );
 }
@@ -104,13 +130,22 @@ function isTextInputTarget(target: EventTarget | null): boolean {
 export class InputManager {
   private readonly repo: InputBindingsRepository;
   private readonly targetElement: HTMLElement | null;
+  private readonly nowMs: () => number;
   private bindings: ActionBindingMap;
+  private touchControlsMode: TouchControlsMode;
 
   private readonly keysDown = new Set<string>();
   private readonly mouseDown = new Set<number>();
   private readonly pendingKeyJustPressed = new Set<string>();
   private readonly pendingMouseJustPressed = new Set<number>();
   private readonly pendingUiKeys = new Set<string>();
+  private readonly touchActionsHeld = new Set<GameAction>();
+  private readonly pendingTouchJustPressed = new Set<GameAction>();
+
+  private touchAxisX = 0;
+  private touchAxisY = 0;
+  private touchDetected = false;
+  private lastTouchInputMs = -Infinity;
 
   private prevActionHeld = createActionBoolRecord(false);
   private prevGamepadButtons = new Map<number, boolean>();
@@ -137,12 +172,25 @@ export class InputManager {
   private readonly boundKeyUp: (ev: KeyboardEvent) => void;
   private readonly boundMouseDown: (ev: MouseEvent) => void;
   private readonly boundMouseUp: (ev: MouseEvent) => void;
+  private readonly boundMouseMove: () => void;
+  private readonly boundTouchStart: () => void;
+  private readonly boundTouchEnd: () => void;
+  private readonly boundPointerDown: (ev: PointerEvent) => void;
+  private readonly boundPointerCancel: () => void;
+  private readonly boundVisibilityChange: () => void;
   private readonly boundContextMenu: (ev: MouseEvent) => void;
   private readonly boundBlur: () => void;
 
   constructor(options: InputManagerOptions = {}) {
     this.repo = options.repository ?? new InputBindingsRepository();
     this.bindings = this.repo.load();
+    this.touchControlsMode = this.repo.loadTouchControlsMode();
+    this.nowMs =
+      options.nowMs ??
+      (() =>
+        typeof performance !== 'undefined' && typeof performance.now === 'function'
+          ? performance.now()
+          : Date.now());
     this.targetElement =
       options.targetElement ??
       (typeof document !== 'undefined' ? document.getElementById('game') : null);
@@ -174,6 +222,7 @@ export class InputManager {
 
     this.boundMouseDown = (ev: MouseEvent): void => {
       if (this.destroyed) return;
+      if (this.isSyntheticMouseSuppressed()) return;
       if (isInteractiveUiTarget(ev.target)) return;
       const btn = ev.button;
       if (btn !== 0 && btn !== 1 && btn !== 2) return;
@@ -195,9 +244,46 @@ export class InputManager {
     this.boundMouseUp = (ev: MouseEvent): void => {
       if (this.destroyed) return;
       const btn = ev.button;
+      if (this.isSyntheticMouseSuppressed() && !this.mouseDown.has(btn)) return;
       this.mouseDown.delete(btn);
       if (btn === 0) {
         this.lmbDown = false;
+      }
+    };
+
+    this.boundMouseMove = (): void => {
+      if (this.destroyed) return;
+      if (this.isSyntheticMouseSuppressed()) return;
+    };
+
+    this.boundTouchStart = (): void => {
+      if (this.destroyed) return;
+      this.recordTouchActivity();
+    };
+
+    this.boundTouchEnd = (): void => {
+      if (this.destroyed) return;
+      this.lastTouchInputMs = this.nowMs();
+    };
+
+    this.boundPointerDown = (ev: PointerEvent): void => {
+      if (this.destroyed) return;
+      if (ev.pointerType === 'touch') {
+        this.recordTouchActivity();
+      }
+    };
+
+    this.boundPointerCancel = (): void => {
+      if (this.destroyed) return;
+      this.clearTouchInputs();
+    };
+
+    this.boundVisibilityChange = (): void => {
+      if (this.destroyed) return;
+      if (typeof document !== 'undefined' && document.hidden) {
+        this.clearAllInputs();
+      } else {
+        this.clearTouchInputs();
       }
     };
 
@@ -215,7 +301,15 @@ export class InputManager {
       window.addEventListener('keyup', this.boundKeyUp);
       window.addEventListener('mousedown', this.boundMouseDown);
       window.addEventListener('mouseup', this.boundMouseUp);
+      window.addEventListener('mousemove', this.boundMouseMove, { passive: true });
+      window.addEventListener('touchstart', this.boundTouchStart, { passive: true });
+      window.addEventListener('touchend', this.boundTouchEnd, { passive: true });
+      window.addEventListener('pointerdown', this.boundPointerDown, { passive: true });
+      window.addEventListener('pointercancel', this.boundPointerCancel, { passive: true });
       window.addEventListener('blur', this.boundBlur);
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.boundVisibilityChange);
     }
     if (this.targetElement) {
       this.targetElement.addEventListener('contextmenu', this.boundContextMenu);
@@ -226,10 +320,22 @@ export class InputManager {
     this.snapshotHeldIntoPrev();
   }
 
+  private recordTouchActivity(): void {
+    this.touchDetected = true;
+    this.lastTouchInputMs = this.nowMs();
+    this.activeDevice = 'touch';
+  }
+
+  private isSyntheticMouseSuppressed(): boolean {
+    const elapsed = this.nowMs() - this.lastTouchInputMs;
+    return elapsed >= 0 && elapsed < TOUCH_SYNTHETIC_MOUSE_SUPPRESS_MS;
+  }
+
   private clearPendingAndLmb(): void {
     this.pendingKeyJustPressed.clear();
     this.pendingMouseJustPressed.clear();
     this.pendingUiKeys.clear();
+    this.pendingTouchJustPressed.clear();
     this.lmbDown = false;
     this.lmbPendingStart = false;
     this.lmbQueuedQuickTap = false;
@@ -241,6 +347,7 @@ export class InputManager {
   private clearAllInputs(): void {
     this.keysDown.clear();
     this.mouseDown.clear();
+    this.clearTouchInputs();
     this.prevActionHeld = createActionBoolRecord(false);
     this.prevUiHeld = { pause: false, worldMap: false, equipmentMenu: false };
     this.clearPendingAndLmb();
@@ -271,12 +378,84 @@ export class InputManager {
   public reset(): void {
     this.keysDown.clear();
     this.mouseDown.clear();
+    this.clearTouchInputs();
     this.snapshotHeldIntoPrev();
+  }
+
+  public setTouchAxis(x: number, y: number): void {
+    if (this.destroyed) return;
+    const cx = Number.isFinite(x) ? Math.max(-1, Math.min(1, x)) : 0;
+    const cy = Number.isFinite(y) ? Math.max(-1, Math.min(1, y)) : 0;
+    this.touchAxisX = Math.abs(cx) < TOUCH_AXIS_DEADZONE ? 0 : cx;
+    this.touchAxisY = Math.abs(cy) < TOUCH_AXIS_DEADZONE ? 0 : cy;
+    if (this.touchAxisX !== 0 || Math.abs(this.touchAxisY) >= TOUCH_AXIS_DEADZONE) {
+      this.recordTouchActivity();
+    }
+  }
+
+  public setTouchAction(action: GameAction, pressed: boolean): void {
+    if (this.destroyed) return;
+    if (pressed) {
+      this.recordTouchActivity();
+      if (this.gameplayBlocked) return;
+      if (!this.touchActionsHeld.has(action)) {
+        this.pendingTouchJustPressed.add(action);
+      }
+      this.touchActionsHeld.add(action);
+    } else {
+      const wasHeld = this.touchActionsHeld.delete(action);
+      if (wasHeld && this.activeDevice === 'touch') {
+        this.lastTouchInputMs = this.nowMs();
+      }
+    }
+  }
+
+  public clearTouchInputs(): void {
+    this.touchAxisX = 0;
+    this.touchAxisY = 0;
+    this.touchActionsHeld.clear();
+    this.pendingTouchJustPressed.clear();
+  }
+
+  public getTouchControlsMode(): TouchControlsMode {
+    return this.touchControlsMode;
+  }
+
+  public setTouchControlsMode(mode: TouchControlsMode): void {
+    const sanitized = sanitizeTouchControlsMode(mode);
+    this.touchControlsMode = sanitized;
+    this.repo.saveTouchControlsMode(sanitized);
+    if (sanitized === 'off') {
+      this.clearTouchInputs();
+    }
+  }
+
+  public isTouchUiVisible(): boolean {
+    if (this.touchControlsMode === 'always') return true;
+    if (this.touchControlsMode === 'off') return false;
+
+    if (this.touchDetected) return true;
+    if (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0) return true;
+    if (typeof window !== 'undefined') {
+      if (
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(pointer: coarse)').matches
+      ) {
+        return true;
+      }
+      if (window.innerWidth <= 960 || window.innerHeight <= 540) {
+        return true;
+      }
+    }
+    return false;
   }
 
   public setGameplayBlocked(blocked: boolean): void {
     const wasBlocked = this.gameplayBlocked;
     this.gameplayBlocked = blocked;
+    if (blocked) {
+      this.clearTouchInputs();
+    }
     if (blocked && !wasBlocked) {
       this.clearPendingAndLmb();
       this.prevActionHeld = createActionBoolRecord(false);
@@ -319,6 +498,9 @@ export class InputManager {
   }
 
   public getPromptLabel(action: GameAction): string {
+    if (this.activeDevice === 'touch') {
+      return TOUCH_PROMPT_LABELS[action] ?? '터치';
+    }
     const entry = this.bindings[action];
     if (this.activeDevice === 'gamepad') {
       if (entry.primary.kind === 'gamepad_button') {
@@ -444,12 +626,25 @@ export class InputManager {
     return { stickMoveX, stickMoveY, buttonsDown, anyGamepadInput };
   }
 
+  private isTouchActionHeld(action: GameAction): boolean {
+    if (this.touchActionsHeld.has(action)) return true;
+    if (action === 'move_left' && this.touchAxisX < -TOUCH_AXIS_DEADZONE) return true;
+    if (action === 'move_right' && this.touchAxisX > TOUCH_AXIS_DEADZONE) return true;
+    if (action === 'move_up' && this.touchAxisY < -TOUCH_VERTICAL_THRESHOLD) return true;
+    if (action === 'move_down' && this.touchAxisY > TOUCH_VERTICAL_THRESHOLD) return true;
+    return false;
+  }
+
   private isActionHeldRaw(
     action: GameAction,
     gamepadButtons: ReadonlySet<number>,
     stickMoveX: -1 | 0 | 1,
     stickMoveY: -1 | 0 | 1,
   ): boolean {
+    if (this.isTouchActionHeld(action)) {
+      return true;
+    }
+
     const entry = this.bindings[action];
     const checkSource = (src: InputSource | undefined): boolean => {
       if (!src) return false;
@@ -591,14 +786,15 @@ export class InputManager {
             : false;
         const padBtn = DEFAULT_GAMEPAD_ACTION_BUTTONS.light_attack;
         const padHeld = padBtn !== undefined && padState.buttonsDown.has(padBtn);
-        isHeld = nonMouse0Primary || nonMouse0Secondary || padHeld;
+        isHeld = nonMouse0Primary || nonMouse0Secondary || padHeld || this.isTouchActionHeld('light_attack');
       }
 
       const entry = this.bindings[action];
       const ignoreMouse0Latch = action === 'light_attack' && mouse0IsLight;
       const latched =
         this.isSourceLatched(entry.primary, ignoreMouse0Latch) ||
-        this.isSourceLatched(entry.secondary, ignoreMouse0Latch);
+        this.isSourceLatched(entry.secondary, ignoreMouse0Latch) ||
+        this.pendingTouchJustPressed.has(action);
 
       const wasHeld = this.prevActionHeld[action];
       held[action] = isHeld;
@@ -662,6 +858,7 @@ export class InputManager {
     // Consume pending latches and keep UI edge tracking synchronized while unblocked
     this.pendingKeyJustPressed.clear();
     this.pendingMouseJustPressed.clear();
+    this.pendingTouchJustPressed.clear();
     this.pendingUiKeys.clear();
     this.prevUiHeld.pause = held.pause;
     this.prevUiHeld.worldMap = held.world_map;
@@ -695,8 +892,16 @@ export class InputManager {
       window.removeEventListener('keyup', this.boundKeyUp);
       window.removeEventListener('mousedown', this.boundMouseDown);
       window.removeEventListener('mouseup', this.boundMouseUp);
+      window.removeEventListener('mousemove', this.boundMouseMove);
+      window.removeEventListener('touchstart', this.boundTouchStart);
+      window.removeEventListener('touchend', this.boundTouchEnd);
+      window.removeEventListener('pointerdown', this.boundPointerDown);
+      window.removeEventListener('pointercancel', this.boundPointerCancel);
       window.removeEventListener('blur', this.boundBlur);
       window.removeEventListener('contextmenu', this.boundContextMenu);
+    }
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.boundVisibilityChange);
     }
     if (this.targetElement) {
       this.targetElement.removeEventListener('contextmenu', this.boundContextMenu);

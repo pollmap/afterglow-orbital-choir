@@ -1,4 +1,9 @@
 import Phaser from 'phaser';
+import {
+  formatInteractPrompt,
+  formatTalkPrompt,
+  type PromptInputDevice,
+} from '../../domain/narrative/KoreanText';
 import type { StoryState } from '../../domain/quests/StoryState';
 import {
   getNpcAnimKey,
@@ -208,6 +213,8 @@ export interface LoadRoomOptions {
   readonly collectedRites?: ReadonlySet<string> | readonly string[];
   readonly liftCallbacks?: LiftCallbacks;
   readonly shortcutCallbacks?: ShortcutFeedbackCallbacks;
+  readonly inputDevice?: PromptInputDevice;
+  readonly interactKey?: string;
 }
 
 export type RoomTilemapLayer = Phaser.Tilemaps.TilemapLayer | Phaser.Tilemaps.TilemapGPULayer;
@@ -616,6 +623,8 @@ export function loadRoom(
   const rawObjects = objectLayer?.objects ?? [];
   const managedProps: Phaser.GameObjects.GameObject[] = [];
   const renderProps = options.renderPropVisuals !== false;
+  const promptDevice: PromptInputDevice = options.inputDevice ?? 'kbm';
+  const promptKey = options.interactKey ?? 'E';
 
   for (const raw of rawObjects) {
     const props = parseTiledProperties(raw);
@@ -692,10 +701,11 @@ export function loadRoom(
           id: `door:${doorSpec.id}`,
           kind: objType,
           labelKo: doorSpec.labelKo,
-          promptTextKo:
-            objType === 'sealed_gate'
-              ? `[E] ${doorSpec.labelKo} 살펴보기`
-              : `[E] ${doorSpec.labelKo}`,
+          promptTextKo: formatInteractPrompt(
+            objType === 'sealed_gate' ? `${doorSpec.labelKo} 살펴보기` : doorSpec.labelKo,
+            promptDevice,
+            promptKey,
+          ),
           x: doorSpec.x,
           y: doorSpec.y,
           width: doorSpec.width,
@@ -717,7 +727,7 @@ export function loadRoom(
           id: `npc:${npcId}`,
           kind: 'npc',
           labelKo,
-          promptTextKo: `[E] ${labelKo}와 대화`,
+          promptTextKo: formatTalkPrompt(labelKo, promptDevice, promptKey),
           x,
           y,
           width,
@@ -747,7 +757,11 @@ export function loadRoom(
           id: `${objType}:${raw.name || roomId}`,
           kind: objType,
           labelKo,
-          promptTextKo: altarKind === 'relay' ? `[E] ${labelKo} 휴식` : `[E] ${labelKo} 정비·휴식`,
+          promptTextKo: formatInteractPrompt(
+            altarKind === 'relay' ? `${labelKo} 휴식` : `${labelKo} 정비·휴식`,
+            promptDevice,
+            promptKey,
+          ),
           x,
           y,
           width,
@@ -779,7 +793,7 @@ export function loadRoom(
           id: `relic:${relicId}`,
           kind: 'relic',
           labelKo,
-          promptTextKo: `[E] ${labelKo} 회수`,
+          promptTextKo: formatInteractPrompt(`${labelKo} 회수`, promptDevice, promptKey),
           x,
           y,
           width,
@@ -813,7 +827,7 @@ export function loadRoom(
           id: `weapon:${weaponId}`,
           kind: 'weapon_pickup',
           labelKo,
-          promptTextKo: `[E] ${labelKo} 획득`,
+          promptTextKo: formatInteractPrompt(`${labelKo} 획득`, promptDevice, promptKey),
           x,
           y,
           width,
@@ -848,7 +862,7 @@ export function loadRoom(
           id: `rite:${riteId}`,
           kind: 'rite_pickup',
           labelKo,
-          promptTextKo: `[E] ${labelKo} 습득`,
+          promptTextKo: formatInteractPrompt(`${labelKo} 습득`, promptDevice, promptKey),
           x,
           y,
           width,
@@ -881,7 +895,7 @@ export function loadRoom(
           id: `tablet:${raw.name || 's01_forbidden_tablet'}`,
           kind: 'tablet_pickup',
           labelKo,
-          promptTextKo: `[E] ${labelKo} 회수`,
+          promptTextKo: formatInteractPrompt(`${labelKo} 회수`, promptDevice, promptKey),
           x,
           y,
           width,
@@ -925,7 +939,7 @@ export function loadRoom(
           id: leverSpec.id,
           kind: 'shortcut_lever',
           labelKo,
-          promptTextKo: `[E] ${labelKo} 당기기`,
+          promptTextKo: formatInteractPrompt(`${labelKo} 당기기`, promptDevice, promptKey),
           x,
           y,
           width,
@@ -947,7 +961,7 @@ export function loadRoom(
           id: `console:${consoleId}`,
           kind: 'l07_console',
           labelKo,
-          promptTextKo: `[E] ${labelKo} 복호화`,
+          promptTextKo: formatInteractPrompt(`${labelKo} 복호화`, promptDevice, promptKey),
           x,
           y,
           width,

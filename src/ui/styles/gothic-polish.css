@@ -1,0 +1,444 @@
+/* ============================================================================
+ * AFTERGLOW: ORBITAL CHOIR V4.0 — M2b Diegetic Localization & UI/UX Polish
+ * Complements gothic-hud.css with:
+ *  - World Map SVG layering & node de-cluttering + gothic status pill
+ *  - Altar Tab 6 (7대 세력 / 순례 일지 / 성좌 도감) sub-tab cards & legible notes
+ *  - Settings 3-way Touch Controls segmented selector
+ *  - Touch device keycap adaptation & floating glass polish
+ *  - Responsive mobile portrait/landscape modal ergonomics
+ * ============================================================================ */
+
+/* Floating Glass Polish on Contextual Prompts & Toasts */
+.ag-interact-prompt,
+.ag-riposte-prompt,
+.ag-toast {
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+/* Touch Device HUD Adaptation */
+.ag-ui-root.is-touch-device .ag-top-actions .ag-keycap {
+  display: none;
+}
+
+.ag-ui-root.is-touch-device .ag-interact-prompt.is-touch-prompt .ag-keycap,
+.ag-ui-root.is-touch-device .ag-riposte-prompt.is-touch-prompt .ag-keycap {
+  display: none;
+}
+
+.ag-keycap.is-touch-keycap {
+  font-family: var(--ag-font-body);
+  font-size: 9px;
+  letter-spacing: 0.02em;
+  padding: 1px 5px;
+  color: var(--ag-parchment-muted);
+  border-color: var(--ag-border-soft);
+}
+
+/* --------------------------------------------------------------------------
+ * World Map Graph De-cluttering & Layering
+ * -------------------------------------------------------------------------- */
+
+.ag-map-backdrop-img {
+  z-index: 0;
+}
+
+.ag-map-svg {
+  z-index: 1;
+}
+
+.ag-map-node {
+  z-index: 3;
+  background: rgba(12, 11, 17, 0.94);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  border-radius: 3px;
+  min-width: 70px;
+  max-width: 112px;
+  padding: 4px 7px;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.78);
+}
+
+.ag-map-node:hover,
+.ag-map-node:focus-visible,
+.ag-map-node.is-selected,
+.ag-map-node.is-current {
+  z-index: 5;
+}
+
+.ag-map-node.is-undiscovered {
+  min-width: 56px;
+  max-width: 82px;
+  padding: 3px 6px;
+  background: rgba(12, 11, 17, 0.84);
+  opacity: 0.76;
+}
+
+.ag-map-node-title {
+  display: block;
+  max-width: 98px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ag-map-node-pips {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 1px;
+}
+
+.ag-map-pip {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+}
+
+.ag-map-pip.is-altar {
+  background: var(--ag-brass-bright);
+  box-shadow: 0 0 5px rgba(217, 182, 114, 0.65);
+}
+
+.ag-map-pip.is-boss {
+  background: var(--ag-crimson-bright);
+  box-shadow: 0 0 5px rgba(217, 76, 78, 0.65);
+}
+
+.ag-map-pip.is-boss.is-cleared {
+  background: var(--ag-cyan);
+  box-shadow: 0 0 5px rgba(89, 210, 232, 0.6);
+}
+
+.ag-map-status-pill {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 11px;
+  background: rgba(16, 14, 21, 0.88);
+  border: 1px solid var(--ag-border-soft);
+  border-left: 3px solid var(--ag-brass);
+}
+
+.ag-ui-root.theme-tier-2 .ag-map-status-pill,
+.ag-ui-root.theme-tier-3 .ag-map-status-pill {
+  border-left-color: var(--ag-cyan);
+}
+
+.ag-map-status-pill-badge {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--ag-font-serif);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ag-accent);
+  padding: 1px 7px;
+  border: 1px solid var(--ag-border-soft);
+  background: rgba(184, 147, 82, 0.12);
+}
+
+.ag-map-status-pill-note {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--ag-parchment-muted);
+}
+
+/* --------------------------------------------------------------------------
+ * Altar Tab 6 — Filterable Codex, Quests & Factions
+ * -------------------------------------------------------------------------- */
+
+.ag-codex-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--ag-border-soft);
+}
+
+.ag-codex-subtabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.ag-codex-subtab {
+  pointer-events: auto;
+  min-height: 34px;
+  padding: 6px 12px;
+  font-family: var(--ag-font-serif);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ag-parchment-muted);
+  background: rgba(12, 11, 17, 0.86);
+  border: 1px solid var(--ag-border-soft);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: border-color 0.18s ease, color 0.18s ease, background-color 0.18s ease;
+}
+
+.ag-codex-subtab:hover,
+.ag-codex-subtab:focus-visible {
+  outline: none;
+  color: var(--ag-parchment);
+  border-color: var(--ag-brass-bright);
+}
+
+.ag-codex-subtab.is-active {
+  color: var(--ag-accent);
+  border-color: var(--ag-accent);
+  background: rgba(184, 147, 82, 0.16);
+}
+
+.ag-ui-root.theme-tier-2 .ag-codex-subtab.is-active,
+.ag-ui-root.theme-tier-3 .ag-codex-subtab.is-active {
+  background: rgba(89, 210, 232, 0.14);
+}
+
+.ag-codex-count {
+  font-family: var(--ag-font-mono);
+  font-size: 10px;
+  opacity: 0.78;
+}
+
+.ag-codex-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  align-items: stretch;
+}
+
+.ag-codex-note-secret {
+  margin-top: 4px;
+  padding: 6px 8px;
+  border-left: 2px solid var(--ag-cyan);
+  background: rgba(89, 210, 232, 0.07);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ag-codex-secret-kicker {
+  align-self: flex-start;
+  font-family: var(--ag-font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--ag-cyan);
+}
+
+.ag-quest-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ag-quest-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ag-quest-kind-badge,
+.ag-quest-status-badge {
+  font-size: 10px;
+  padding: 1px 6px;
+  border: 1px solid var(--ag-border-soft);
+  white-space: nowrap;
+}
+
+.ag-quest-kind-badge {
+  color: var(--ag-accent);
+  background: rgba(184, 147, 82, 0.1);
+}
+
+.ag-quest-status-badge {
+  color: var(--ag-parchment-muted);
+  background: rgba(12, 11, 17, 0.8);
+}
+
+.ag-quest-status-badge.is-done {
+  color: var(--ag-cyan);
+  border-color: rgba(89, 210, 232, 0.45);
+  background: rgba(89, 210, 232, 0.1);
+}
+
+.ag-lore-card .ag-lore-desc {
+  line-height: 1.56;
+}
+
+/* --------------------------------------------------------------------------
+ * Settings 3-Way Touch Controls Segmented Selector
+ * -------------------------------------------------------------------------- */
+
+.ag-setting-row.is-stacked {
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+
+.ag-segmented-group {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  border: 1px solid var(--ag-border-soft);
+  background: rgba(9, 8, 13, 0.9);
+  flex-shrink: 0;
+}
+
+.ag-seg-btn {
+  pointer-events: auto;
+  min-height: 32px;
+  padding: 4px 10px;
+  font-family: var(--ag-font-body);
+  font-size: 11px;
+  color: var(--ag-parchment-muted);
+  background: transparent;
+  border: none;
+  border-right: 1px solid var(--ag-border-soft);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.ag-seg-btn:last-child {
+  border-right: none;
+}
+
+.ag-seg-btn:hover,
+.ag-seg-btn:focus-visible {
+  outline: none;
+  color: var(--ag-parchment);
+  background: rgba(184, 147, 82, 0.12);
+}
+
+.ag-seg-btn.is-active {
+  color: var(--ag-parchment);
+  font-weight: 700;
+  background: rgba(184, 147, 82, 0.24);
+}
+
+.ag-ui-root.theme-tier-2 .ag-seg-btn.is-active,
+.ag-ui-root.theme-tier-3 .ag-seg-btn.is-active {
+  color: var(--ag-cyan);
+  background: rgba(89, 210, 232, 0.18);
+}
+
+.ag-seg-btn.is-gp-focused {
+  outline: 2px solid var(--ag-cyan);
+  outline-offset: -2px;
+}
+
+/* --------------------------------------------------------------------------
+ * Mobile Portrait & Narrow Landscape Modal Responsiveness
+ * -------------------------------------------------------------------------- */
+
+@media (max-width: 900px) {
+  .ag-codex-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .ag-modal-backdrop,
+  .ag-altar-backdrop {
+    padding: 8px;
+  }
+
+  .ag-modal-shell,
+  .ag-altar-modal {
+    width: 100%;
+    height: min(94dvh, 720px);
+  }
+
+  .ag-altar-header {
+    padding: 9px 12px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .ag-tab-bar {
+    padding: 6px 10px 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .ag-tab-bar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .ag-tab-btn {
+    padding: 7px 10px;
+    font-size: 11px;
+    flex-shrink: 0;
+  }
+
+  .ag-modal-body,
+  .ag-altar-body {
+    padding: 10px 12px 14px;
+  }
+
+  .ag-map-canvas {
+    min-height: 300px;
+  }
+
+  .ag-map-node {
+    min-width: 54px;
+    max-width: 86px;
+    padding: 3px 4px;
+    font-size: 8.5px;
+  }
+
+  .ag-map-node.is-undiscovered {
+    min-width: 44px;
+    max-width: 64px;
+    padding: 2px 4px;
+  }
+
+  .ag-dialogue-box {
+    width: calc(100% - 16px);
+    padding: 12px;
+  }
+
+  .ag-dialogue-portrait-frame {
+    width: 48px;
+    height: 48px;
+  }
+
+  .ag-seg-btn {
+    min-height: 38px;
+    padding: 6px 10px;
+  }
+}
+
+@media (max-height: 520px) {
+  .ag-modal-backdrop,
+  .ag-altar-backdrop {
+    padding: 6px;
+  }
+
+  .ag-modal-shell,
+  .ag-altar-modal {
+    height: 95dvh;
+  }
+
+  .ag-altar-header {
+    padding: 7px 12px;
+  }
+
+  .ag-modal-body,
+  .ag-altar-body {
+    padding: 8px 12px 10px;
+  }
+}

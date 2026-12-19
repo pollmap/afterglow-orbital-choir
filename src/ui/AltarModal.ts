@@ -1,4 +1,5 @@
 import './styles/gothic-hud.css';
+import './styles/gothic-polish.css';
 import classesData from '../data/progression/starting-classes.json';
 import weaponsData from '../data/combat/weapons-and-rites.json';
 import circuitData from '../data/progression/astrolabe-circuit-nodes.json';
@@ -6,6 +7,7 @@ import factionsData from '../data/factions/human-factions.json';
 import diagnosticTiersData from '../data/lore/astrolabe-diagnostic-tiers.json';
 import questsData from '../data/quests/vs-quests.json';
 import worldGraphData from '../data/world/world-graph.json';
+import { withEuro, withObject } from '../domain/narrative/KoreanText';
 import {
   ALL_LEVEL_ATTRIBUTES,
   applyLevelUp,
@@ -61,6 +63,7 @@ export interface AltarModalContext {
   readonly equippedRiteId?: string;
   readonly discoveredRooms?: readonly string[];
   readonly inBossFight?: boolean;
+  readonly activeDevice?: 'kbm' | 'gamepad' | 'touch';
   readonly onRest: () => void;
   readonly onSelectClass?: (classId: string) => void;
   readonly onLevelUp?: (
@@ -324,32 +327,32 @@ function formatEffectPill(stat: string, value: number, tier: AstrolabeTier): str
   const tech = tier >= 2;
   switch (stat) {
     case 'maxInterferenceBonus':
-      return tech ? `Max Interference +${value}` : `최대 공명 +${value}`;
+      return tech ? `최대 간섭 한계 +${value}` : `최대 공명 +${value}`;
     case 'decayMultiplier':
-      return tech ? `Decay ×${value.toFixed(2)}` : `공명 감쇠 ×${value.toFixed(2)}`;
+      return tech ? `간섭 감쇠율 ×${value.toFixed(2)}` : `공명 감쇠 ×${value.toFixed(2)}`;
     case 'deflectWindowBonusFrames':
-      return tech ? `Deflect Window +${value}f` : `정밀 쳐내기 판정 +${value}f`;
+      return tech ? `쳐내기 동기화 +${value}프레임` : `정밀 쳐내기 판정 +${value}f`;
     case 'guardCounterPostureMultiplier':
-      return tech ? `Guard Counter Posture ×${value.toFixed(2)}` : `가드 카운터 체간 ×${value.toFixed(2)}`;
+      return tech ? `반격 충격 배율 ×${value.toFixed(2)}` : `가드 카운터 체간 ×${value.toFixed(2)}`;
     case 'riteCostDelta':
     case 'signalArtCostDelta':
       return tech
-        ? `Rite Cost ${value >= 0 ? `+${value}` : value}`
+        ? `비술 부하 ${value >= 0 ? `+${value}` : value}`
         : `비술 소모 ${value >= 0 ? `+${value}` : value}`;
     case 'veilBreakDurationBonusSec':
-      return tech ? `Veil-Break +${value.toFixed(1)}s` : `장막 붕괴 지속 +${value.toFixed(1)}초`;
+      return tech ? `외피 붕괴 연장 +${value.toFixed(1)}초` : `장막 붕괴 지속 +${value.toFixed(1)}초`;
     case 'overloadSelfDamageMultiplier':
-      return tech ? `Overload Self-Dmg ×${value.toFixed(2)}` : `과열 자해 ×${value.toFixed(2)}`;
+      return tech ? `과부하 역류 피해 ×${value.toFixed(2)}` : `과열 자해 ×${value.toFixed(2)}`;
     case 'guardChipReduction':
-      return tech ? `Guard Chip -${Math.round(value * 100)}%` : `방어 관통 경감 -${Math.round(value * 100)}%`;
+      return tech ? `방어 누설 차단 -${Math.round(value * 100)}%` : `방어 관통 경감 -${Math.round(value * 100)}%`;
     case 'dodgeIFrameBonus':
-      return tech ? `Dodge i-Frames +${value}f` : `회피 무적 +${value}f`;
+      return tech ? `위상 회피 프레임 +${value}f` : `회피 무적 +${value}f`;
     case 'staminaCostMultiplier':
-      return tech ? `Stamina Cost ×${value.toFixed(2)}` : `기력 소모 ×${value.toFixed(2)}`;
+      return tech ? `기동 소모 계수 ×${value.toFixed(2)}` : `기력 소모 ×${value.toFixed(2)}`;
     case 'criticalExecutionMultiplier':
-      return tech ? `Critical Exec ×${value.toFixed(2)}` : `치명 일격 ×${value.toFixed(2)}`;
+      return tech ? `치명 타격 계수 ×${value.toFixed(2)}` : `치명 일격 ×${value.toFixed(2)}`;
     case 'healRatioOnCritical':
-      return tech ? `Crit Heal +${Math.round(value * 100)}%` : `치명 시 회복 +${Math.round(value * 100)}%`;
+      return tech ? `치명 시 생체 복구 +${Math.round(value * 100)}%` : `치명 시 회복 +${Math.round(value * 100)}%`;
     default:
       return `${stat}: ${value}`;
   }
@@ -358,16 +361,16 @@ function formatEffectPill(stat: string, value: number, tier: AstrolabeTier): str
 function getTargetOutputLabel(target: OutputNodeId | 'any' | 'all_connected', tier: AstrolabeTier): string {
   switch (target) {
     case 'output_melee':
-      return tier >= 2 ? 'OUT_MELEE (3,0)' : '근접 단자 (3,0)';
+      return tier >= 2 ? '근접 출력 단자 (3,0)' : '근접 단자 (3,0)';
     case 'output_signal':
-      return tier >= 2 ? 'OUT_SIGNAL (3,1)' : '공명 단자 (3,1)';
+      return tier >= 2 ? '신호 출력 단자 (3,1)' : '공명 단자 (3,1)';
     case 'output_mobility':
-      return tier >= 2 ? 'OUT_MOBILITY (3,3)' : '기동 단자 (3,3)';
+      return tier >= 2 ? '기동 출력 단자 (3,3)' : '기동 단자 (3,3)';
     case 'all_connected':
-      return tier >= 2 ? 'ALL 3 OUTPUTS' : '3단자 모두 연결';
+      return tier >= 2 ? '전 단자 동기화 (3/3)' : '3단자 모두 연결';
     case 'any':
     default:
-      return tier >= 2 ? 'ANY OUTPUT' : '임의 출력 단자';
+      return tier >= 2 ? '임의 출력 단자 연결' : '임의 출력 단자';
   }
 }
 
@@ -424,6 +427,7 @@ export class AltarModal {
   private equippedRiteId = 'rite_bell_pulse';
   private previewHoverAttr: LevelAttribute | null = null;
   private codexInspectTier: AstrolabeTier = 0;
+  private codexSection: 'factions' | 'quests' | 'archive' = 'factions';
   private restConfirmation = '';
 
   // Live 4x4 circuit state
@@ -655,9 +659,15 @@ export class AltarModal {
 
     const roomLabel = context.roomDisplayNameKo ?? ROOM_NAME_MAP.get(context.roomId) ?? context.roomId;
     const isHub = mode === 'grounding' && context.roomId === 'H01_BELLWETHER_HUB';
+    const isTouch =
+      context.activeDevice === 'touch' ||
+      (context.activeDevice === undefined && this.hostRoot.classList.contains('is-touch-device'));
 
     this.titleEl.textContent = mode === 'relay' ? '비상 릴레이 앵커' : '접지 제단';
-    this.subtitleEl.textContent = `${roomLabel} · [Tab] 탭 전환 · [Esc] 닫기`;
+    this.subtitleEl.textContent = isTouch
+      ? `${roomLabel} · 상단 탭을 눌러 메뉴 전환`
+      : `${roomLabel} · [Tab] 탭 전환 · [Esc] 닫기`;
+    this.closeBtnEl.textContent = isTouch ? '닫기' : '[Esc] 닫기';
 
     const restBtn = this.tabButtons.get('rest')!;
     restBtn.textContent = isHub ? '제단 휴식 · 출신 전환' : '제단 휴식';
@@ -789,7 +799,7 @@ export class AltarModal {
 
       const weaponName = weapon ? (tier >= 2 ? weapon.techName : weapon.mythName) : cls.startingWeaponId;
       const riteName = rite ? (tier >= 2 ? rite.techName : rite.mythName) : cls.startingRiteId;
-      const resLabel = tier >= 2 ? 'INT' : '공명';
+      const resLabel = tier >= 2 ? '간섭' : '공명';
       const radPct = Math.round(cls.radiationResist * 100);
 
       card.innerHTML = `
@@ -814,7 +824,7 @@ export class AltarModal {
         this.equippedWeaponId = cls.startingWeaponId;
         this.equippedRiteId = cls.startingRiteId;
         ctx.onSelectClass?.(cls.id);
-        this.restConfirmation = `${cls.nameKo}(으)로 출신과 무장을 전환했습니다.`;
+        this.restConfirmation = `${withEuro(cls.nameKo)} 출신과 무장을 전환했습니다.`;
         this.renderRestTab();
       });
 
@@ -1098,8 +1108,14 @@ export class AltarModal {
 
       const icon = document.createElement('img');
       icon.className = 'ag-equip-icon';
-      icon.src = resolveAssetUrl('assets/ui/icon_altar.png');
+      icon.src = resolveAssetUrl(`assets/ui/rites/${rite.id}.png`);
       icon.alt = rite.mythName;
+      icon.addEventListener('error', () => {
+        if (!icon.dataset.fallbackApplied) {
+          icon.dataset.fallbackApplied = '1';
+          icon.src = resolveAssetUrl('assets/ui/icon_altar.png');
+        }
+      });
 
       const meta = document.createElement('div');
       meta.className = 'ag-equip-meta';
@@ -1349,7 +1365,7 @@ export class AltarModal {
     ];
 
     const name = this.getTier() >= 2 ? def.techName : def.mythName;
-    this.circuitStatusMsg = `${name}(을)를 (${col},${row})에 장착했습니다. 핵심에서 출력 단자까지 도선을 이어 활성화하세요.`;
+    this.circuitStatusMsg = `${withObject(name)} (${col},${row})에 장착했습니다. 핵심에서 출력 단자까지 도선을 이어 활성화하세요.`;
     this.activeTool = { kind: 'wire' };
     this.recomputeCircuit(true);
     this.renderCircuitTab();
@@ -1432,7 +1448,7 @@ export class AltarModal {
     const metaBar = document.createElement('div');
     metaBar.className = 'ag-circuit-meta-bar';
     metaBar.innerHTML = `
-      <span>${tier >= 2 ? 'MORA 4×4 공명 회로' : '황동 성좌의 내부 기판 (4×4)'}</span>
+      <span>${tier >= 2 ? '성좌의 4×4 공명 회로' : '황동 성좌의 내부 기판 (4×4)'}</span>
       <span class="ag-wire-counter">구리 도선 ${this.lastSolveResult.wiresUsed} / ${CIRCUIT_SPEC.wireBudgetInitial}</span>
     `;
     boardPanel.appendChild(metaBar);
@@ -1466,19 +1482,19 @@ export class AltarModal {
 
         if (fixed === 'power_core') {
           cellBtn.classList.add('is-core');
-          titleText = tier >= 2 ? 'CORE' : '동력핵';
+          titleText = tier >= 2 ? '주 동력핵' : '동력핵';
           subText = '고정';
         } else if (fixed === 'output_melee') {
           cellBtn.classList.add('is-output');
-          titleText = tier >= 2 ? 'MELEE' : '근접';
+          titleText = tier >= 2 ? '근접 출력' : '근접';
           subText = connectedSet.has('output_melee') ? '통전' : '대기';
         } else if (fixed === 'output_signal') {
           cellBtn.classList.add('is-output');
-          titleText = tier >= 2 ? 'SIGNAL' : '공명';
+          titleText = tier >= 2 ? '신호 출력' : '공명';
           subText = connectedSet.has('output_signal') ? '통전' : '대기';
         } else if (fixed === 'output_mobility') {
           cellBtn.classList.add('is-output');
-          titleText = tier >= 2 ? 'MOVE' : '기동';
+          titleText = tier >= 2 ? '기동 출력' : '기동';
           subText = connectedSet.has('output_mobility') ? '통전' : '대기';
         } else if (relic) {
           cellBtn.classList.add('is-relic');
@@ -1513,11 +1529,16 @@ export class AltarModal {
 
     boardPanel.appendChild(gridEl);
 
+    const isTouch =
+      ctx.activeDevice === 'touch' ||
+      (ctx.activeDevice === undefined && this.hostRoot.classList.contains('is-touch-device'));
     const statusLine = document.createElement('div');
     statusLine.className = 'ag-circuit-status';
     statusLine.textContent =
       this.circuitStatusMsg ||
-      '클릭 또는 방향키+Space로 도선을 연결하거나 우측 유물을 선택해 배치하세요. [X] 회수.';
+      (isTouch
+        ? '기판 칸을 눌러 도선을 연결하거나 우측 부품을 선택해 배치하세요. 다시 누르면 회수됩니다.'
+        : '클릭 또는 방향키+Space로 도선을 연결하거나 우측 부품을 선택해 배치하세요. [X] 회수.');
     boardPanel.appendChild(statusLine);
 
     const sidePanel = document.createElement('div');
@@ -1608,7 +1629,9 @@ export class AltarModal {
       itemBtn.addEventListener('click', () => {
         if (!owned) return;
         this.activeTool = { kind: 'relic', componentId: comp.id };
-        this.circuitStatusMsg = `${name}(${sizeStr}) 선택됨 — 배치할 기판 칸을 클릭하거나 Space를 누르세요.`;
+        this.circuitStatusMsg = isTouch
+          ? `${name}(${sizeStr}) 선택됨 — 배치할 기판 칸을 누르세요.`
+          : `${name}(${sizeStr}) 선택됨 — 배치할 기판 칸을 클릭하거나 Space를 누르세요.`;
         this.renderCircuitTab();
       });
 
@@ -1666,152 +1689,226 @@ export class AltarModal {
       this.codexInspectTier = maxUnlocked;
     }
 
-    const layout = document.createElement('div');
-    layout.className = 'ag-codex-layout';
+    const toolbar = document.createElement('div');
+    toolbar.className = 'ag-codex-toolbar';
 
-    const factionCol = document.createElement('div');
-    factionCol.className = 'ag-codex-col';
+    const subtabs = document.createElement('div');
+    subtabs.className = 'ag-codex-subtabs';
+    subtabs.setAttribute('role', 'tablist');
+    subtabs.setAttribute('aria-label', '기록 분류');
 
-    const fTitle = document.createElement('h3');
-    fTitle.className = 'ag-section-label';
-    fTitle.textContent = '봉인된 영지의 7대 세력';
-    factionCol.appendChild(fTitle);
+    const sections: ReadonlyArray<{
+      readonly id: 'factions' | 'quests' | 'archive';
+      readonly label: string;
+      readonly count: number;
+    }> = [
+      { id: 'factions', label: '7대 세력', count: FACTIONS.length },
+      { id: 'quests', label: '순례 일지', count: QUESTS.length },
+      { id: 'archive', label: '성좌 도감', count: DIAGNOSTIC_ENTRIES.length },
+    ];
 
-    const revealDeepTruth = story.astrolabeTier >= 3 && maxUnlocked >= 3;
-
-    for (const faction of FACTIONS) {
-      const isVsActive = faction.verticalSliceActive && VS_FACTION_IDS.has(faction.id);
-      const card = document.createElement('article');
-      card.className = `ag-faction-card${isVsActive ? '' : ' is-inactive'}`;
-
-      const affinity = isVsActive
-        ? story.factionAffinity[faction.id as VerticalSliceFactionId] ?? faction.initialAffinity
-        : faction.initialAffinity;
-
-      const head = document.createElement('div');
-      head.className = 'ag-faction-head';
-
-      const nameEl = document.createElement('span');
-      nameEl.className = 'ag-faction-name';
-      nameEl.textContent = faction.nameKo;
-
-      const standingEl = document.createElement('span');
-      standingEl.className = 'ag-faction-standing';
-      standingEl.textContent = isVsActive
-        ? `${getStandingLabel(affinity)} (${affinity >= 0 ? `+${affinity}` : affinity})`
-        : '우호도 연동 구역';
-
-      head.append(nameEl, standingEl);
-      card.appendChild(head);
-
-      if (isVsActive) {
-        const clamped = Math.max(-50, Math.min(50, affinity));
-        const pctWidth = Math.abs(clamped);
-        const track = document.createElement('div');
-        track.className = 'ag-affinity-track';
-
-        const mid = document.createElement('div');
-        mid.className = 'ag-affinity-mid';
-
-        const fill = document.createElement('div');
-        fill.className = `ag-affinity-fill${clamped < 0 ? ' is-negative' : ''}`;
-        fill.style.width = `${pctWidth}%`;
-        fill.style.left = clamped >= 0 ? '50%' : `${50 - pctWidth}%`;
-
-        track.append(mid, fill);
-        card.appendChild(track);
-      }
-
-      const creedEl = document.createElement('div');
-      creedEl.className = 'ag-faction-creed';
-      creedEl.textContent = `"${faction.creed}"`;
-
-      const territoryLabel = TERRITORY_MEDIEVAL_LABEL[faction.id] ?? faction.territory;
-      const metaEl = document.createElement('div');
-      metaEl.className = 'ag-faction-meta';
-      metaEl.textContent = `${faction.representative} · ${territoryLabel}`;
-
-      card.append(creedEl, metaEl);
-
-      if (revealDeepTruth) {
-        const truthEl = document.createElement('div');
-        truthEl.className = 'ag-lore-desc';
-        truthEl.textContent = `[복호화 기록] ${faction.roleInEnclosure}`;
-        card.appendChild(truthEl);
-      }
-
-      factionCol.appendChild(card);
-    }
-
-    const loreCol = document.createElement('div');
-    loreCol.className = 'ag-codex-col';
-
-    const qHeading = document.createElement('h3');
-    qHeading.className = 'ag-section-label';
-    qHeading.textContent = '순례 일지';
-    loreCol.appendChild(qHeading);
-
-    for (const quest of QUESTS) {
-      const qCard = document.createElement('article');
-      qCard.className = 'ag-lore-card';
-
-      const qt = document.createElement('div');
-      qt.className = 'ag-lore-title';
-      qt.textContent = `${quest.kind === 'main' ? '[주 순례]' : '[부 순례]'} ${quest.titleKo}`;
-
-      const qd = document.createElement('div');
-      qd.className = 'ag-lore-desc';
-      qd.textContent = getActiveQuestObjective(quest, story);
-
-      qCard.append(qt, qd);
-      loreCol.appendChild(qCard);
-    }
-
-    const codexHeading = document.createElement('h3');
-    codexHeading.className = 'ag-section-label';
-    codexHeading.style.marginTop = '6px';
-    codexHeading.textContent = `황동 성좌의 도감 (해금 Lv.0 ~ Lv.${maxUnlocked})`;
-    loreCol.appendChild(codexHeading);
-
-    const filterRow = document.createElement('div');
-    filterRow.className = 'ag-tier-filter-row';
-
-    const tiers: readonly AstrolabeTier[] = [0, 1, 2, 3];
-    for (const t of tiers) {
-      const pill = document.createElement('button');
-      pill.type = 'button';
-      pill.className = `ag-tier-pill${t === this.codexInspectTier ? ' is-active' : ''}`;
-      pill.dataset.gpKey = `codex-tier:${t}`;
-      pill.disabled = t > maxUnlocked;
-      pill.textContent = t <= maxUnlocked ? `Lv.${t}` : `Lv.${t} 잠김`;
-      pill.addEventListener('click', () => {
-        if (t > maxUnlocked) return;
-        this.codexInspectTier = t;
+    for (const sec of sections) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.role = 'tab';
+      const active = this.codexSection === sec.id;
+      btn.className = `ag-codex-subtab${active ? ' is-active' : ''}`;
+      btn.dataset.gpKey = `codex-sec:${sec.id}`;
+      btn.dataset.codexSection = sec.id;
+      btn.setAttribute('aria-selected', String(active));
+      btn.innerHTML = `<span>${sec.label}</span><span class="ag-codex-count">${sec.count}</span>`;
+      btn.addEventListener('click', () => {
+        if (this.codexSection === sec.id) return;
+        this.emitUiHover();
+        this.codexSection = sec.id;
         this.renderCodexTab();
       });
-      filterRow.appendChild(pill);
-    }
-    loreCol.appendChild(filterRow);
-
-    for (const entry of DIAGNOSTIC_ENTRIES) {
-      const tierContent = selectTieredText(entry, this.codexInspectTier);
-      const lCard = document.createElement('article');
-      lCard.className = 'ag-lore-card';
-
-      const lt = document.createElement('div');
-      lt.className = 'ag-lore-title';
-      lt.textContent = tierContent.title;
-
-      const ld = document.createElement('div');
-      ld.className = 'ag-lore-desc';
-      ld.textContent = tierContent.desc;
-
-      lCard.append(lt, ld);
-      loreCol.appendChild(lCard);
+      subtabs.appendChild(btn);
     }
 
-    layout.append(factionCol, loreCol);
-    this.bodyEl.appendChild(layout);
+    toolbar.appendChild(subtabs);
+
+    if (this.codexSection === 'archive') {
+      const filterRow = document.createElement('div');
+      filterRow.className = 'ag-tier-filter-row';
+      filterRow.style.marginBottom = '0';
+
+      const tiers: readonly AstrolabeTier[] = [0, 1, 2, 3];
+      for (const t of tiers) {
+        const pill = document.createElement('button');
+        pill.type = 'button';
+        pill.className = `ag-tier-pill${t === this.codexInspectTier ? ' is-active' : ''}`;
+        pill.dataset.gpKey = `codex-tier:${t}`;
+        pill.disabled = t > maxUnlocked;
+        pill.textContent = t <= maxUnlocked ? `Lv.${t}` : `Lv.${t} 잠김`;
+        pill.addEventListener('click', () => {
+          if (t > maxUnlocked) return;
+          this.codexInspectTier = t;
+          this.renderCodexTab();
+        });
+        filterRow.appendChild(pill);
+      }
+      toolbar.appendChild(filterRow);
+    }
+
+    this.bodyEl.appendChild(toolbar);
+
+    if (this.codexSection === 'factions') {
+      const fTitle = document.createElement('h3');
+      fTitle.className = 'ag-section-label';
+      fTitle.textContent = '봉인된 영지의 7대 세력';
+      this.bodyEl.appendChild(fTitle);
+
+      const grid = document.createElement('div');
+      grid.className = 'ag-codex-grid';
+      const revealDeepTruth = story.astrolabeTier >= 3 && maxUnlocked >= 3;
+
+      for (const faction of FACTIONS) {
+        const isVsActive = faction.verticalSliceActive && VS_FACTION_IDS.has(faction.id);
+        const card = document.createElement('article');
+        card.className = `ag-faction-card${isVsActive ? '' : ' is-inactive'}`;
+
+        const affinity = isVsActive
+          ? story.factionAffinity[faction.id as VerticalSliceFactionId] ?? faction.initialAffinity
+          : faction.initialAffinity;
+
+        const head = document.createElement('div');
+        head.className = 'ag-faction-head';
+
+        const nameEl = document.createElement('span');
+        nameEl.className = 'ag-faction-name';
+        nameEl.textContent = faction.nameKo;
+
+        const standingEl = document.createElement('span');
+        standingEl.className = 'ag-faction-standing';
+        standingEl.textContent = isVsActive
+          ? `${getStandingLabel(affinity)} (${affinity >= 0 ? `+${affinity}` : affinity})`
+          : '우호도 연동 구역';
+
+        head.append(nameEl, standingEl);
+        card.appendChild(head);
+
+        if (isVsActive) {
+          const clamped = Math.max(-50, Math.min(50, affinity));
+          const pctWidth = Math.abs(clamped);
+          const track = document.createElement('div');
+          track.className = 'ag-affinity-track';
+
+          const mid = document.createElement('div');
+          mid.className = 'ag-affinity-mid';
+
+          const fill = document.createElement('div');
+          fill.className = `ag-affinity-fill${clamped < 0 ? ' is-negative' : ''}`;
+          fill.style.width = `${pctWidth}%`;
+          fill.style.left = clamped >= 0 ? '50%' : `${50 - pctWidth}%`;
+
+          track.append(mid, fill);
+          card.appendChild(track);
+        }
+
+        const creedEl = document.createElement('div');
+        creedEl.className = 'ag-faction-creed';
+        creedEl.textContent = `"${faction.creed}"`;
+
+        const territoryLabel = TERRITORY_MEDIEVAL_LABEL[faction.id] ?? faction.territory;
+        const metaEl = document.createElement('div');
+        metaEl.className = 'ag-faction-meta';
+        metaEl.textContent = `${faction.representative} · ${territoryLabel}`;
+
+        card.append(creedEl, metaEl);
+
+        if (revealDeepTruth) {
+          const secretBox = document.createElement('div');
+          secretBox.className = 'ag-codex-note-secret';
+          const kicker = document.createElement('span');
+          kicker.className = 'ag-codex-secret-kicker';
+          kicker.textContent = '심층 기록';
+          const truthEl = document.createElement('div');
+          truthEl.className = 'ag-lore-desc';
+          truthEl.textContent = faction.roleInEnclosure;
+          secretBox.append(kicker, truthEl);
+          card.appendChild(secretBox);
+        }
+
+        grid.appendChild(card);
+      }
+
+      this.bodyEl.appendChild(grid);
+    } else if (this.codexSection === 'quests') {
+      const qHeading = document.createElement('h3');
+      qHeading.className = 'ag-section-label';
+      qHeading.textContent = '순례 일지 — 여정과 단서';
+      this.bodyEl.appendChild(qHeading);
+
+      const grid = document.createElement('div');
+      grid.className = 'ag-codex-grid';
+
+      for (const quest of QUESTS) {
+        const objective = getActiveQuestObjective(quest, story);
+        const isDone = objective === '완료됨';
+
+        const qCard = document.createElement('article');
+        qCard.className = 'ag-lore-card';
+
+        const head = document.createElement('div');
+        head.className = 'ag-quest-card-head';
+
+        const qt = document.createElement('div');
+        qt.className = 'ag-lore-title';
+        qt.textContent = quest.titleKo;
+
+        const badges = document.createElement('div');
+        badges.className = 'ag-quest-badges';
+
+        const kindBadge = document.createElement('span');
+        kindBadge.className = 'ag-quest-kind-badge';
+        kindBadge.textContent = quest.kind === 'main' ? '주 순례' : '부 순례';
+
+        const statusBadge = document.createElement('span');
+        statusBadge.className = `ag-quest-status-badge${isDone ? ' is-done' : ''}`;
+        statusBadge.textContent = isDone ? '완료' : '진행 중';
+
+        badges.append(kindBadge, statusBadge);
+        head.append(qt, badges);
+
+        const qd = document.createElement('div');
+        qd.className = 'ag-lore-desc';
+        qd.textContent = isDone ? '모든 목표를 완수했습니다.' : objective;
+
+        qCard.append(head, qd);
+        grid.appendChild(qCard);
+      }
+
+      this.bodyEl.appendChild(grid);
+    } else {
+      const codexHeading = document.createElement('h3');
+      codexHeading.className = 'ag-section-label';
+      codexHeading.textContent = `황동 성좌의 도감 · 열람 Lv.${this.codexInspectTier} (해금 Lv.0 ~ Lv.${maxUnlocked})`;
+      this.bodyEl.appendChild(codexHeading);
+
+      const grid = document.createElement('div');
+      grid.className = 'ag-codex-grid';
+
+      for (const entry of DIAGNOSTIC_ENTRIES) {
+        const tierContent = selectTieredText(entry, this.codexInspectTier);
+        const lCard = document.createElement('article');
+        lCard.className = 'ag-lore-card';
+
+        const lt = document.createElement('div');
+        lt.className = 'ag-lore-title';
+        lt.textContent = tierContent.title;
+
+        const ld = document.createElement('div');
+        ld.className = 'ag-lore-desc';
+        ld.textContent = tierContent.desc;
+
+        lCard.append(lt, ld);
+        grid.appendChild(lCard);
+      }
+
+      this.bodyEl.appendChild(grid);
+    }
+
     this.gamepadNav.syncFocus(false);
   }
 

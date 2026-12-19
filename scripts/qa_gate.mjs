@@ -298,6 +298,104 @@ runSection('V4 canon & production PNG assets verified', () => {
   return `Verified ${v4Arts.length} canon PNGs + ${publicPngs.length} public/assets PNGs (valid PNG magic bytes)`;
 });
 
+runSection('UI notice & 10 rite PNG icons verified', () => {
+  const pngMagic = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const noticePath = path.join(ROOT, 'public/assets/ui/icon_notice.png');
+  if (!fs.existsSync(noticePath)) {
+    fail('Missing UI icon: public/assets/ui/icon_notice.png');
+  } else {
+    const buf = fs.readFileSync(noticePath);
+    if (buf.length < 24 || !buf.subarray(0, 8).equals(pngMagic)) {
+      fail('Invalid PNG magic bytes in public/assets/ui/icon_notice.png');
+    }
+  }
+
+  const wrPath = path.join(ROOT, 'src/data/combat/weapons-and-rites.json');
+  const wrData = JSON.parse(fs.readFileSync(wrPath, 'utf8'));
+  const rites = Array.isArray(wrData.ritesAndMiracles) ? wrData.ritesAndMiracles : [];
+  if (rites.length !== 10) {
+    fail(`Expected 10 rites in weapons-and-rites.json, found ${rites.length}`);
+  }
+  for (const rite of rites) {
+    const riteIconRel = `public/assets/ui/rites/${rite.id}.png`;
+    const riteIconPath = path.join(ROOT, riteIconRel);
+    if (!fs.existsSync(riteIconPath)) {
+      fail(`Missing rite icon: ${riteIconRel}`);
+      continue;
+    }
+    const buf = fs.readFileSync(riteIconPath);
+    if (buf.length < 24 || !buf.subarray(0, 8).equals(pngMagic)) {
+      fail(`Invalid PNG magic bytes in ${riteIconRel}`);
+    }
+  }
+  return `Verified icon_notice.png + ${rites.length} rite PNG icons matching weapons-and-rites.json`;
+});
+
+runSection('Bundled WAV audio assets verified (26 files, RIFF/WAVE)', () => {
+  const audioDir = path.join(ROOT, 'public/assets/audio');
+  const expectedBgm = [
+    'bgm_title.wav',
+    'bgm_bellwether.wav',
+    'bgm_causeway.wav',
+    'bgm_cistern.wav',
+    'bgm_cloister.wav',
+    'bgm_meridian.wav',
+    'bgm_spire.wav',
+    'bgm_boss_p1.wav',
+    'bgm_boss_p2_veil_break.wav',
+    'bgm_victory.wav',
+  ];
+  const expectedSfx = [
+    'sfx_bell_toll.wav',
+    'sfx_sword_swing.wav',
+    'sfx_sword_heavy.wav',
+    'sfx_plunge_impact.wav',
+    'sfx_riposte_boom.wav',
+    'sfx_stagger_boom.wav',
+    'sfx_hit_flesh.wav',
+    'sfx_parry_clang.wav',
+    'sfx_guard_block.wav',
+    'sfx_dodge_whoosh.wav',
+    'sfx_float_chime.wav',
+    'sfx_footstep.wav',
+    'sfx_heal.wav',
+    'sfx_veil_break.wav',
+    'sfx_rite_pulse.wav',
+    'sfx_ui_confirm.wav',
+  ];
+  const expectedAll = [...expectedBgm, ...expectedSfx];
+  const wavFiles = walk(audioDir).filter((f) => f.endsWith('.wav'));
+  if (wavFiles.length < expectedAll.length) {
+    fail(`Expected at least ${expectedAll.length} WAV files in public/assets/audio/, found ${wavFiles.length}`);
+  }
+  for (const name of expectedAll) {
+    const full = path.join(audioDir, name);
+    if (!fs.existsSync(full)) {
+      fail(`Missing expected audio asset: public/assets/audio/${name}`);
+    }
+  }
+  let totalBytes = 0;
+  for (const wavFile of wavFiles) {
+    const rel = path.relative(ROOT, wavFile);
+    const buf = fs.readFileSync(wavFile);
+    totalBytes += buf.length;
+    if (buf.length <= 44) {
+      fail(`Empty or truncated WAV file (${buf.length} bytes): ${rel}`);
+      continue;
+    }
+    const riff = buf.subarray(0, 4).toString('ascii');
+    const wave = buf.subarray(8, 12).toString('ascii');
+    if (riff !== 'RIFF' || wave !== 'WAVE') {
+      fail(`Invalid RIFF/WAVE header in ${rel} (got "${riff}" / "${wave}")`);
+    }
+  }
+  const maxBudgetBytes = Math.round(6.5 * 1024 * 1024);
+  if (totalBytes > maxBudgetBytes) {
+    fail(`Audio WAV total size (${(totalBytes / (1024 * 1024)).toFixed(2)} MB) exceeds 6.50 MB budget`);
+  }
+  return `Verified ${wavFiles.length} WAV files (10 BGM + 16 SFX, RIFF/WAVE, ${(totalBytes / (1024 * 1024)).toFixed(2)} MB)`;
+});
+
 runSection('Bundled gothic fonts verified', () => {
   const requiredFonts = [
     'public/assets/fonts/AfterglowGothicSerif.ttf',

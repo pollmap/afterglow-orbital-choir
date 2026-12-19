@@ -91,7 +91,8 @@ import {
   type HudBossSnapshot,
   type HudSnapshot,
 } from '../ui/HudController';
-import { SettingsModal } from '../ui/SettingsModal';
+import { SettingsModal, type SettingsModalContext } from '../ui/SettingsModal';
+import { TouchControlsOverlay } from '../ui/TouchControlsOverlay';
 import { WorldMapModal } from '../ui/WorldMapModal';
 import {
   AUDIO_REGISTRY_KEY,
@@ -134,7 +135,9 @@ export interface RoomE2eStateSnapshot {
   readonly discoveredRooms: readonly string[];
   readonly defeatedBosses: readonly string[];
   readonly endingId: string | null;
-  readonly activeDevice: 'kbm' | 'gamepad';
+  readonly activeDevice: 'kbm' | 'gamepad' | 'touch';
+  readonly touchUiVisible: boolean;
+  readonly isFloating: boolean;
   readonly comboStep: number;
   readonly lastAttackKind: PlayerAttackKind;
   readonly bossHp: number;
@@ -225,6 +228,14 @@ const DEFAULT_HUB_ROOM_ID = 'H01_BELLWETHER_HUB';
 const DEFAULT_CLASS_ID = 'wayfarer_knight';
 const CIRCUIT_WIRES_STORAGE_KEY = 'afterglow_v4_circuit_wires_v1';
 const REDUCE_SHAKE_STORAGE_KEY = 'afterglow_v4_reduce_shake_v1';
+
+interface PickupBuoyancyEntry {
+  readonly item: InteractablePoint;
+  readonly visual: Phaser.GameObjects.Image | Phaser.GameObjects.Sprite;
+  readonly baseY: number;
+  readonly glow: Phaser.GameObjects.Arc;
+  readonly phase: number;
+}
 const VS_OBTAINABLE_RELICS: readonly string[] = [
   'hv_capacitor',
   'gold_bus_bar',
@@ -433,11 +444,13 @@ export class RoomScene extends Phaser.Scene {
   private worldMapModal!: WorldMapModal;
   private equipmentModal!: EquipmentModal;
   private settingsModal!: SettingsModal;
+  private touchControls!: TouchControlsOverlay;
   private player!: PlayerController;
   private combatCoordinator!: CombatCoordinator;
 
   // Current room instances
   private loadedRoom: LoadedRoom | null = null;
+  private pickupVisuals: PickupBuoyancyEntry[] = [];
   private enemies: EnemyAI[] = [];
   private boss: AurielBossAI | null = null;
   private bossMusicPhase: 0 | 1 | 2 = 0;
@@ -446,7 +459,7 @@ export class RoomScene extends Phaser.Scene {
   private lastHazardResult: HazardTickResult | null = null;
   private lastLiftSnapshot: LiftSnapshot | null = null;
   private currentInteractPrompt: string | null = null;
-  private currentActiveDevice: 'kbm' | 'gamepad' = 'kbm';
+  private currentActiveDevice: 'kbm' | 'gamepad' | 'touch' = 'kbm';
   private debugSkyKey?: Phaser.Input.Keyboard.Key;
 
   // Latched inputs consumed cleanly inside 60Hz worldstep
@@ -479,6 +492,7 @@ export class RoomScene extends Phaser.Scene {
     this.reduceShake = loadReduceShake();
 
     this.loadedRoom = null;
+    this.pickupVisuals = [];
     this.enemies = [];
     this.boss = null;
     this.bossMusicPhase = 0;
@@ -575,6 +589,10 @@ export class RoomScene extends Phaser.Scene {
     this.worldMapModal = new WorldMapModal({ container: uiRoot, ...uiAudioHooks });
     this.equipmentModal = new EquipmentModal({ container: uiRoot, ...uiAudioHooks });
     this.settingsModal = new SettingsModal({ container: uiRoot, ...uiAudioHooks });
+    this.touchControls = new TouchControlsOverlay({
+      container: '#game',
+      inputManager: this.inputManager,
+    });
 
     // 5. Instantiate PlayerController with modifiers, stats & starting/equipped gear
     this.combatModifiers = this.computeCircuitModifiers();
@@ -638,6 +656,7 @@ export class RoomScene extends Phaser.Scene {
     this.enterRoom(this.currentRoomId, this.currentDoorId, true);
 
     this.physics.world.on('worldstep', this.handleWorldStep, this);
+    this.scale.on(Phaser.Scale.Events.RESIZE, this.handleScaleResize, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.handleShutdown, this);
     this.events.once(Phaser.Scenes.Events.DESTROY, this.handleShutdown, this);
 
@@ -720,6 +739,7 @@ export class RoomScene extends Phaser.Scene {
       beamWorldX: this.lastHazardResult?.orbitalBeamWorldX ?? this.player.sprite.x,
     });
     this.renderResidueMarker(time * 0.001);
+    this.updatePickupBuoyancy(time * 0.001);
 
     this.syncHud();
     this.publishE2eState();
@@ -1211,8 +1231,10 @@ export class RoomScene extends Phaser.Scene {
     });
 
     this.cameras.main.startFollow(this.player.sprite, true, 0.14, 0.14);
+    this.applyViewportCameraLayout();
     this.cameras.main.centerOn(spawn.x, spawn.y);
 
+    this.registerPickupBuoyancy(room);
     this.spawnRoomEnemiesAndBoss(room);
 
     const nearbySanctuary = room.interactables.find(
@@ -1262,9 +1284,14 @@ export class RoomScene extends Phaser.Scene {
                 this.storyState.astrolabeTier >= 2
                   ? `${bossDef?.techName ?? desc.enemyId} · 제2위상 가동`
                   : `${bossDef?.mythName ?? desc.enemyId} · 제2위상`;
+              const isTouch =
+                this.inputManager.isTouchUiVisible() || this.currentActiveDevice === 'touch';
+              const riteHint = isTouch
+                ? '기도 파동 비술로 영창을 끊으십시오.'
+                : `[${this.inputManager.getPromptLabel('rite')}] 기도 파동으로 영창을 끊으십시오.`;
               this.hud.showToast(
                 title,
-                '강력한 제2위상 술식이 개방됩니다! [Q] 기도 파동으로 영창을 끊으십시오.',
+                `강력한 제2위상 술식이 개방됩니다! ${riteHint}`,
                 'crimson',
               );
             },
@@ -1349,6 +1376,11 @@ export class RoomScene extends Phaser.Scene {
   }
 
   private destroyCurrentRoomEntities(): void {
+    for (const entry of this.pickupVisuals) {
+      entry.glow.destroy();
+    }
+    this.pickupVisuals = [];
+
     for (const enemy of this.enemies) {
       enemy.destroy();
     }
@@ -1838,6 +1870,7 @@ export class RoomScene extends Phaser.Scene {
       defeatedBosses: this.storyState.defeatedBosses,
       inBossFight: this.isBossFightActive(),
       storyState: this.storyState,
+      activeDevice: this.currentActiveDevice,
       onFastTravel: (targetRoomId) => {
         this.performFastTravel(targetRoomId);
       },
@@ -1862,6 +1895,7 @@ export class RoomScene extends Phaser.Scene {
       equippedWeaponId: snap.weaponId,
       equippedRiteId: snap.riteId,
       astrolabeTier: this.storyState.astrolabeTier,
+      activeDevice: this.currentActiveDevice,
       onEquipWeapon: (weaponId) => {
         if (!this.unlockedWeapons.includes(weaponId)) return;
         if (this.player.equipWeapon(weaponId)) {
@@ -1884,11 +1918,19 @@ export class RoomScene extends Phaser.Scene {
 
   private openSettingsModal(): void {
     this.audio.playUiConfirm();
-    this.settingsModal.open({
+    const settingsCtx: SettingsModalContext = {
       bindings: this.inputManager.getBindings(),
       muted: this.audio.isMuted(),
       masterVolume: this.audio.getMasterVolume(),
       reduceShake: this.reduceShake,
+      touchControlsMode: this.inputManager.getTouchControlsMode(),
+      activeDevice: this.currentActiveDevice,
+      onTouchControlsModeChange: (mode) => {
+        this.inputManager.setTouchControlsMode(mode);
+        this.audio.playUiConfirm();
+        this.syncHud();
+        this.publishE2eState();
+      },
       onRebind: (action: GameAction, src) => {
         const next = this.inputManager.setBinding(action, src);
         this.audio.playUiConfirm();
@@ -1922,7 +1964,8 @@ export class RoomScene extends Phaser.Scene {
       onClose: () => {
         this.interactCooldownTicks = 12;
       },
-    });
+    };
+    this.settingsModal.open(settingsCtx);
   }
 
   private performFastTravel(targetRoomId: string): void {
@@ -2542,6 +2585,29 @@ export class RoomScene extends Phaser.Scene {
     };
 
     this.hud.update(hudSnapshot);
+
+    const touchUiVisible = this.inputManager.isTouchUiVisible();
+    const uiRoot = this.hud.getRootElement();
+    uiRoot.dataset.touchUiActive = String(touchUiVisible && !paused && !this.isTransitioning);
+
+    const playerBody = this.player.getBody();
+    this.touchControls?.update({
+      visible: touchUiVisible && !paused && !this.isTransitioning,
+      reduceMotion: this.reduceShake,
+      astrolabeTier: tier,
+      interactPrompt: paused ? null : this.currentInteractPrompt,
+      riteReady:
+        !snap.isOverloaded &&
+        snap.interference >= snap.riteCost &&
+        snap.riteCooldownFrames === 0,
+      riteCooldownPct: Math.round(
+        (snap.riteCooldownFrames / Math.max(1, snap.riteMaxCooldownFrames)) * 100,
+      ),
+      healCharges: snap.healCharges,
+      isFloating: snap.isFloating,
+      isAirborne: !playerBody.blocked.down && !snap.isClimbing,
+      isChargingHeavy: snap.isChargingHeavy,
+    });
   }
 
   private publishE2eState(): void {
@@ -2573,6 +2639,8 @@ export class RoomScene extends Phaser.Scene {
       defeatedBosses: Object.freeze([...this.storyState.defeatedBosses]),
       endingId: this.storyState.endingId,
       activeDevice: this.currentActiveDevice,
+      touchUiVisible: this.inputManager.isTouchUiVisible(),
+      isFloating: snap.isFloating,
       comboStep: snap.comboStep,
       lastAttackKind: snap.lastAttackKind,
       bossHp: bossHud ? bossHud.hp : 0,
@@ -2725,11 +2793,91 @@ export class RoomScene extends Phaser.Scene {
     (window as unknown as AfterglowWindow).__AFTERGLOW_DEBUG__ = bridge;
   }
 
+  private handleScaleResize = (gameSize?: Phaser.Structs.Size): void => {
+    if (this.cleanedUp) return;
+    const w = Math.max(320, Math.round(gameSize?.width ?? this.scale.width ?? 1280));
+    const h = Math.max(240, Math.round(gameSize?.height ?? this.scale.height ?? 720));
+    this.applyViewportCameraLayout(w, h);
+    this.parallax?.resize(w, h);
+  };
+
+  private applyViewportCameraLayout(width?: number, height?: number): void {
+    const w = Math.max(320, Math.round(width ?? this.scale.width ?? 1280));
+    const h = Math.max(240, Math.round(height ?? this.scale.height ?? 720));
+    const isPortrait = w < h;
+    const cam = this.cameras.main;
+    cam.setZoom(isPortrait ? 1.12 : 1.0);
+    cam.setFollowOffset(0, isPortrait ? 64 : 0);
+    if (this.loadedRoom) {
+      cam.setBounds(0, 0, this.loadedRoom.widthInPixels, this.loadedRoom.heightInPixels);
+    }
+  }
+
+  private registerPickupBuoyancy(room: LoadedRoom): void {
+    for (const entry of this.pickupVisuals) {
+      entry.glow.destroy();
+    }
+    this.pickupVisuals = [];
+
+    for (let idx = 0; idx < room.interactables.length; idx += 1) {
+      const item = room.interactables[idx]!;
+      if (
+        item.kind !== 'weapon_pickup' &&
+        item.kind !== 'rite_pickup' &&
+        item.kind !== 'relic' &&
+        item.kind !== 'tablet_pickup'
+      ) {
+        continue;
+      }
+      if (!item.active || !item.visual) continue;
+      if (
+        !(item.visual instanceof Phaser.GameObjects.Image) &&
+        !(item.visual instanceof Phaser.GameObjects.Sprite)
+      ) {
+        continue;
+      }
+
+      const glowColor =
+        item.kind === 'rite_pickup' || item.kind === 'relic'
+          ? GOTHIC_PALETTE.telemetryCyanBright
+          : GOTHIC_PALETTE.radiantGold;
+      const glow = this.add
+        .circle(item.centerX, item.bottomY - 16, 20, glowColor, 0.14)
+        .setDepth(6);
+
+      this.pickupVisuals.push({
+        item,
+        visual: item.visual,
+        baseY: item.visual.y,
+        glow,
+        phase: idx * 1.1,
+      });
+    }
+  }
+
+  private updatePickupBuoyancy(timeSec: number): void {
+    for (const entry of this.pickupVisuals) {
+      if (!entry.item.active) {
+        entry.glow.setVisible(false);
+        continue;
+      }
+      const bobY = Math.sin(timeSec * 2.4 + entry.phase) * 5;
+      entry.visual.setY(entry.baseY + bobY);
+      const pulse = 0.5 + 0.5 * Math.sin(timeSec * 3.1 + entry.phase);
+      entry.glow
+        .setVisible(true)
+        .setPosition(entry.item.centerX, entry.baseY - 16 + bobY)
+        .setAlpha(0.09 + 0.08 * pulse)
+        .setScale(0.92 + 0.1 * pulse);
+    }
+  }
+
   private handleShutdown(): void {
     if (this.cleanedUp) return;
     this.cleanedUp = true;
 
     this.physics.world.off('worldstep', this.handleWorldStep, this);
+    this.scale.off(Phaser.Scale.Events.RESIZE, this.handleScaleResize, this);
     if (this.physics.world.isPaused) {
       this.physics.world.resume();
     }
@@ -2748,6 +2896,7 @@ export class RoomScene extends Phaser.Scene {
 
     this.debugSkyKey?.destroy();
     this.debugSkyKey = undefined;
+    this.touchControls?.destroy();
     this.inputManager?.destroy();
     this.destroyCurrentRoomEntities();
     this.combatCoordinator?.destroy();

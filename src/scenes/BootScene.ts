@@ -18,6 +18,7 @@ import {
   PLAYER_ANIM_SPECS,
   PLAYER_SPRITESHEET_ASSETS,
   PORTRAIT_ASSETS,
+  RITE_ICON_ASSETS,
   TITLE_KEY_ART_ASSET,
   UI_ICON_ASSETS,
   VFX_SHEET_ASSETS,
@@ -241,6 +242,11 @@ export class BootScene extends Phaser.Scene {
         this.load.image(uiAsset.key, uiAsset.path);
       }
     }
+    for (const riteAsset of Object.values(RITE_ICON_ASSETS)) {
+      if (!this.textures.exists(riteAsset.key)) {
+        this.load.image(riteAsset.key, riteAsset.path);
+      }
+    }
 
     // 9. 6 World prop sprites (`prop_shortcut_lever` as 44x64 spritesheet)
     if (!this.textures.exists(WORLD_PROP_ASSETS.relic.key)) {
@@ -460,8 +466,10 @@ export class BootScene extends Phaser.Scene {
     if (!this.chromeFrame) return;
     const cx = width * 0.5;
     const cy = height * 0.5;
+    const isPortrait = width < height;
+    const wrapW = Math.max(220, Math.round(width - 48));
 
-    this.barWidth = Math.min(460, Math.max(200, Math.round(width * 0.56)));
+    this.barWidth = Math.min(460, Math.max(200, Math.round(width * (isPortrait ? 0.68 : 0.56))));
     this.barHeight = 14;
     this.barX = Math.round(cx - this.barWidth * 0.5);
     this.barY = Math.round(cy + 26);
@@ -491,9 +499,9 @@ export class BootScene extends Phaser.Scene {
     frame.lineStyle(1, 0x7c6134, 0.55);
     frame.strokeRect(this.barX - 8, this.barY - 8, this.barWidth + 16, this.barHeight + 16);
 
-    this.titleText?.setPosition(cx, cy - 42);
-    this.subtitleText?.setPosition(cx, cy - 8);
-    this.statusText?.setPosition(cx, this.barY + 34);
+    this.titleText?.setWordWrapWidth(wrapW).setAlign('center').setPosition(cx, cy - 42);
+    this.subtitleText?.setWordWrapWidth(wrapW).setAlign('center').setPosition(cx, cy - 8);
+    this.statusText?.setWordWrapWidth(wrapW).setAlign('center').setPosition(cx, this.barY + 34);
     this.renderProgressBar(this.lastProgress);
   }
 

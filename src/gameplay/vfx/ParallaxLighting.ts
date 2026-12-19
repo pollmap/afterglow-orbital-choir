@@ -46,6 +46,7 @@ interface ManagedLightEntry {
   light: Phaser.GameObjects.Light | null;
   glow: Phaser.GameObjects.PointLight | Phaser.GameObjects.Arc | null;
   baseIntensity: number;
+  baseGlowIntensity: number;
   baseRadius: number;
   flicker: boolean;
   phase: number;
@@ -178,8 +179,9 @@ export class ParallaxLightingController {
         pRadius * 0.18,
       );
       this.playerLanternGlow = scene.add
-        .pointlight(this.playerPos.x, this.playerPos.y - 28, GOTHIC_PALETTE.amberTorch, 56, 0.24, 0.14)
-        .setDepth(18);
+        .pointlight(this.playerPos.x, this.playerPos.y - 28, GOTHIC_PALETTE.amberTorch, 42, 0.12, 0.24)
+        .setDepth(4)
+        .setBlendMode(Phaser.BlendModes.ADD);
 
       if (config.enableVignette !== false && scene.cameras.main?.filters) {
         this.vignetteFilter = scene.cameras.main.filters.external.addVignette(
@@ -192,8 +194,8 @@ export class ParallaxLightingController {
       }
     } else {
       this.playerLanternGlow = scene.add
-        .circle(this.playerPos.x, this.playerPos.y - 28, 44, GOTHIC_PALETTE.amberTorch, 0.08)
-        .setDepth(18);
+        .circle(this.playerPos.x, this.playerPos.y - 28, 26, GOTHIC_PALETTE.amberTorch, 0.045)
+        .setDepth(4);
     }
 
     this.initWeatherPools();
@@ -204,6 +206,13 @@ export class ParallaxLightingController {
     scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.destroy();
     });
+  }
+
+  public resize(w: number, h: number): void {
+    if (this.destroyed) return;
+    const safeW = Math.max(1, Math.round(Number.isFinite(w) ? w : this.viewW));
+    const safeH = Math.max(1, Math.round(Number.isFinite(h) ? h : this.viewH));
+    this.handleScaleResize({ width: safeW, height: safeH } as Phaser.Structs.Size);
   }
 
   private handleScaleResize = (gameSize?: Phaser.Structs.Size): void => {
@@ -421,8 +430,8 @@ export class ParallaxLightingController {
     const color = options.color ?? GOTHIC_PALETTE.amberTorch;
     const intensity = options.intensity ?? 1.85;
     const flicker = options.flicker ?? true;
-    const glowRadius = options.glowRadius ?? 48;
-    const glowAlpha = options.glowAlpha ?? 0.32;
+    const glowRadius = Math.min(44, options.glowRadius ?? 36);
+    const glowAlpha = Math.min(0.18, (options.glowAlpha ?? 0.22) * 0.52);
 
     let light: Phaser.GameObjects.Light | null = null;
     let glow: Phaser.GameObjects.PointLight | Phaser.GameObjects.Arc | null = null;
@@ -432,15 +441,21 @@ export class ParallaxLightingController {
       if (this.scene.lights.getLightCount() < maxBudget) {
         light = this.scene.lights.addLight(x, y, radius, color, intensity, radius * 0.14);
       }
-      glow = this.scene.add.pointlight(x, y, color, glowRadius, glowAlpha, 0.12).setDepth(16);
+      glow = this.scene.add
+        .pointlight(x, y, color, glowRadius, glowAlpha, 0.24)
+        .setDepth(4)
+        .setBlendMode(Phaser.BlendModes.ADD);
     } else {
-      glow = this.scene.add.circle(x, y, glowRadius * 0.7, color, glowAlpha * 0.35).setDepth(16);
+      glow = this.scene.add
+        .circle(x, y, glowRadius * 0.48, color, glowAlpha * 0.32)
+        .setDepth(4);
     }
 
     this.roomLights.push({
       light,
       glow,
       baseIntensity: intensity,
+      baseGlowIntensity: glowAlpha,
       baseRadius: radius,
       flicker,
       phase: (x * 0.031 + y * 0.017) % Phaser.Math.TAU,
@@ -680,7 +695,7 @@ export class ParallaxLightingController {
         entry.light.setRadius(entry.baseRadius * (0.97 + (f - 1) * 0.25));
       }
       if (entry.glow instanceof Phaser.GameObjects.PointLight) {
-        entry.glow.intensity = 0.3 * f;
+        entry.glow.intensity = entry.baseGlowIntensity * f;
       }
     }
 

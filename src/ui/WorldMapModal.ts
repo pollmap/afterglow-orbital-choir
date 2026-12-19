@@ -1,4 +1,5 @@
 import './styles/gothic-hud.css';
+import './styles/gothic-polish.css';
 import worldGraphData from '../data/world/world-graph.json';
 import { isBossDefeated, type StoryState } from '../domain/quests/StoryState';
 import { resolveAssetUrl } from '../infrastructure/assets/resolveAssetUrl';
@@ -10,6 +11,7 @@ export interface WorldMapModalContext {
   readonly defeatedBosses: readonly string[];
   readonly inBossFight: boolean;
   readonly storyState: StoryState;
+  readonly activeDevice?: 'kbm' | 'gamepad' | 'touch';
   readonly onFastTravel: (targetRoomId: string) => void;
   readonly onUiHover?: () => void;
   readonly onUiConfirm?: () => void;
@@ -274,7 +276,13 @@ export class WorldMapModal {
     }
 
     const discoveredCount = new Set([...ctx.discoveredRooms, ...ctx.storyState.discoveredRooms]).size;
-    this.subtitleEl.textContent = `탐험 구역 ${discoveredCount} / ${ROOMS.length} · 발견한 접지 제단으로 빠른 이동 · [M / Esc] 닫기`;
+    const isTouch =
+      ctx.activeDevice === 'touch' ||
+      (ctx.activeDevice === undefined && this.hostRoot.classList.contains('is-touch-device'));
+    this.subtitleEl.textContent = isTouch
+      ? `탐험 구역 ${discoveredCount} / ${ROOMS.length} · 발견한 접지 제단으로 빠른 이동`
+      : `탐험 구역 ${discoveredCount} / ${ROOMS.length} · 발견한 접지 제단으로 빠른 이동 · [M / Esc] 닫기`;
+    this.closeBtnEl.textContent = isTouch ? '닫기' : '[Esc] 닫기';
 
     this.backdropEl.classList.add('is-open');
     this.gamepadNav.setFocusKey(`node:${this.selectedRoomId}`, false);
@@ -329,28 +337,38 @@ export class WorldMapModal {
         if (drawnPairs.has(pairKey)) continue;
         drawnPairs.add(pairKey);
 
-        const line = document.createElementNS(svgNS, 'line');
-        line.setAttribute('x1', String(fromPos.x));
-        line.setAttribute('y1', String(fromPos.y));
-        line.setAttribute('x2', String(toPos.x));
-        line.setAttribute('y2', String(toPos.y));
+        const dx = toPos.x - fromPos.x;
+        const dy = toPos.y - fromPos.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const curveSign = Math.abs(dx) > 4 && Math.abs(dy) > 4 ? 1 : 0.4;
+        const bend = Math.min(4.2, len * 0.14) * curveSign;
+        const cx = (fromPos.x + toPos.x) * 0.5 - (dy / len) * bend;
+        const cy = (fromPos.y + toPos.y) * 0.5 + (dx / len) * bend;
+
+        const path = document.createElementNS(svgNS, 'path');
+        path.setAttribute(
+          'd',
+          `M ${fromPos.x} ${fromPos.y} Q ${cx.toFixed(2)} ${cy.toFixed(2)} ${toPos.x} ${toPos.y}`,
+        );
+        path.setAttribute('fill', 'none');
+        path.setAttribute('stroke-linecap', 'round');
 
         const bothDiscovered = discoveredSet.has(room.id) && discoveredSet.has(exit.targetRoomId);
-        let stroke = bothDiscovered ? 'rgba(217, 182, 114, 0.7)' : 'rgba(184, 147, 82, 0.25)';
+        let stroke = bothDiscovered ? 'rgba(217, 182, 114, 0.58)' : 'rgba(184, 147, 82, 0.2)';
         let dash = '';
         if (exit.kind === 'one_way_shortcut') {
-          stroke = 'rgba(89, 210, 232, 0.72)';
-          dash = '2 1.5';
+          stroke = 'rgba(89, 210, 232, 0.62)';
+          dash = '1.8 1.4';
         } else if (exit.kind === 'gated_by_flag' || exit.kind === 'gated_by_ability') {
-          stroke = 'rgba(217, 76, 78, 0.65)';
-          dash = '1.5 1.5';
+          stroke = 'rgba(217, 76, 78, 0.55)';
+          dash = '1.4 1.4';
         }
-        line.setAttribute('stroke', stroke);
-        line.setAttribute('stroke-width', '0.55');
+        path.setAttribute('stroke', stroke);
+        path.setAttribute('stroke-width', bothDiscovered ? '0.52' : '0.42');
         if (dash) {
-          line.setAttribute('stroke-dasharray', dash);
+          path.setAttribute('stroke-dasharray', dash);
         }
-        svg.appendChild(line);
+        svg.appendChild(path);
       }
     }
     this.canvasEl.appendChild(svg);
@@ -377,21 +395,40 @@ export class WorldMapModal {
       nodeBtn.dataset.roomId = room.id;
       nodeBtn.dataset.gpKey = `node:${room.id}`;
 
-      const shortName = discovered ? room.displayNameKo.split('—')[0]!.trim() : '미탐험 구역';
+      const shortName = discovered ? room.displayNameKo.split('—')[0]!.trim() : '미답 구역';
       const titleEl = document.createElement('span');
+      titleEl.className = 'ag-map-node-title';
       titleEl.textContent = shortName;
       nodeBtn.appendChild(titleEl);
 
-      const badges: string[] = [];
-      if (isCurrent) badges.push('현재 위치');
-      if (room.hasGroundingStation) badges.push('제단');
-      if (room.bossId) badges.push(bossCleared ? '격파됨' : '수호자');
+      if (discovered) {
+        const badges: string[] = [];
+        if (isCurrent) badges.push('현재');
+        if (room.hasGroundingStation) badges.push('제단');
+        if (room.bossId) badges.push(bossCleared ? '격파' : '수호자');
 
-      if (badges.length > 0) {
-        const badgeRow = document.createElement('span');
-        badgeRow.className = 'ag-map-node-badges';
-        badgeRow.textContent = badges.join(' · ');
-        nodeBtn.appendChild(badgeRow);
+        if (badges.length > 0) {
+          const badgeRow = document.createElement('span');
+          badgeRow.className = 'ag-map-node-badges';
+          badgeRow.textContent = badges.join(' · ');
+          nodeBtn.appendChild(badgeRow);
+        }
+      } else if (room.hasGroundingStation || room.bossId) {
+        const pipRow = document.createElement('span');
+        pipRow.className = 'ag-map-node-pips';
+        if (room.hasGroundingStation) {
+          const pip = document.createElement('span');
+          pip.className = 'ag-map-pip is-altar';
+          pip.title = '접지 제단';
+          pipRow.appendChild(pip);
+        }
+        if (room.bossId) {
+          const pip = document.createElement('span');
+          pip.className = `ag-map-pip is-boss${bossCleared ? ' is-cleared' : ''}`;
+          pip.title = bossCleared ? '수호자 격파' : '수호자 구역';
+          pipRow.appendChild(pip);
+        }
+        nodeBtn.appendChild(pipRow);
       }
 
       nodeBtn.addEventListener('click', () => {
@@ -485,10 +522,19 @@ export class WorldMapModal {
       });
       this.inspectorEl.appendChild(travelBtn);
     } else {
-      const noAltarNote = document.createElement('div');
-      noAltarNote.className = 'ag-lore-desc';
-      noAltarNote.textContent = '접지 제단이 없는 구역입니다. 제단이 설치된 거점(종루 마을, 접지 제단 등)으로만 빠른 이동이 가능합니다.';
-      this.inspectorEl.appendChild(noAltarNote);
+      const statusPill = document.createElement('div');
+      statusPill.className = 'ag-map-status-pill';
+
+      const pillBadge = document.createElement('span');
+      pillBadge.className = 'ag-map-status-pill-badge';
+      pillBadge.textContent = '접지 제단 없음';
+
+      const pillNote = document.createElement('div');
+      pillNote.className = 'ag-map-status-pill-note';
+      pillNote.textContent = '성소가 없는 통행 구역입니다. 발견한 접지 제단 거점으로만 빠른 이동할 수 있습니다.';
+
+      statusPill.append(pillBadge, pillNote);
+      this.inspectorEl.appendChild(statusPill);
     }
 
     const legend = document.createElement('div');

@@ -55,7 +55,19 @@ interface ShardEffect {
   maxLife: number;
   color: number;
   edgeColor: number;
-  kind: 'shard' | 'spark' | 'ember' | 'dust';
+  kind: 'shard' | 'spark' | 'ember' | 'dust' | 'mote';
+}
+
+interface HaloEffect {
+  x: number;
+  y: number;
+  rx: number;
+  ry: number;
+  life: number;
+  maxLife: number;
+  color: number;
+  coreColor: number;
+  alpha: number;
 }
 
 interface RingEffect {
@@ -95,7 +107,9 @@ export class GothicVfxManager {
   private readonly shards: ShardEffect[] = [];
   private readonly rings: RingEffect[] = [];
   private readonly beams: BeamEffect[] = [];
+  private readonly halos: HaloEffect[] = [];
   private readonly activeSprites = new Set<Phaser.GameObjects.Sprite>();
+  private moteSequence = 0;
   private reduceShake = false;
   private destroyed = false;
 
@@ -285,6 +299,97 @@ export class GothicVfxManager {
         if (ghost.scene) ghost.destroy();
       },
     });
+  }
+
+  /** Spawns soft drifting golden/cyan buoyancy motes around floating pilgrims or relics. */
+  public triggerBuoyancyMotes(
+    x: number,
+    y: number,
+    count = 2,
+    spreadX = 22,
+    facing: 1 | -1 = 1,
+  ): void {
+    if (this.destroyed) return;
+    const safeCount = Math.max(1, Math.min(8, Math.round(count)));
+    for (let i = 0; i < safeCount; i += 1) {
+      this.moteSequence += 1;
+      const seed = this.moteSequence;
+      const frac = ((seed * 37) % 100) / 100 - 0.5;
+      const isCyan = seed % 3 === 0;
+      this.shards.push({
+        x: x + frac * spreadX - facing * 4,
+        y: y - 4 - (seed % 4) * 4,
+        vx: -facing * (8 + (seed % 12)) + frac * 18,
+        vy: -28 - (seed % 5) * 9,
+        rot: seed * 0.9,
+        vRot: 2.2,
+        size: 2.4 + (seed % 3) * 0.8,
+        life: 0,
+        maxLife: 0.48 + (seed % 3) * 0.12,
+        color: isCyan ? GOTHIC_PALETTE.telemetryCyanBright : GOTHIC_PALETTE.radiantGold,
+        edgeColor: GOTHIC_PALETTE.ivoryHighlight,
+        kind: 'mote',
+      });
+    }
+  }
+
+  /** Renders translucent air/floor halo, drifting motes, and optional soft glide afterimage. */
+  public triggerBuoyancyGlide(
+    x: number,
+    y: number,
+    facing: 1 | -1 = 1,
+    floatRatio = 1,
+    options: {
+      readonly textureKey?: string;
+      readonly frame?: string | number;
+      readonly spawnAfterimage?: boolean;
+    } = {},
+  ): void {
+    if (this.destroyed) return;
+    const clampedRatio = Phaser.Math.Clamp(floatRatio, 0, 1);
+
+    this.halos.push({
+      x,
+      y: y - 3,
+      rx: 20 + clampedRatio * 9,
+      ry: 6 + clampedRatio * 2.5,
+      life: 0,
+      maxLife: 0.14,
+      color: GOTHIC_PALETTE.radiantGold,
+      coreColor: GOTHIC_PALETTE.telemetryCyanBright,
+      alpha: 0.18 + clampedRatio * 0.14,
+    });
+
+    this.triggerBuoyancyMotes(x, y - 4, clampedRatio > 0.4 ? 2 : 1, 24, facing);
+
+    if (
+      options.spawnAfterimage &&
+      options.textureKey &&
+      this.scene.textures.exists(options.textureKey)
+    ) {
+      const ghost = this.scene.add.sprite(x, y, options.textureKey, options.frame);
+      ghost.setOrigin(0.5, 0.92);
+      ghost.setDepth(22);
+      ghost.setFlipX(facing === -1);
+      ghost.setTint(
+        clampedRatio > 0.5 ? GOTHIC_PALETTE.radiantGold : GOTHIC_PALETTE.telemetryCyanBright,
+      );
+      ghost.setAlpha(0.24);
+      this.activeSprites.add(ghost);
+
+      this.scene.tweens.add({
+        targets: ghost,
+        alpha: 0,
+        scaleX: 1.04,
+        scaleY: 0.97,
+        duration: 165,
+        ease: 'Sine.easeOut',
+        onComplete: () => {
+          this.activeSprites.delete(ghost);
+          if (ghost.scene) ghost.destroy();
+        },
+      });
+    }
   }
 
   /** Emits stone dust plumes & rubble chips on heavy landings or plunge impacts. */
@@ -1023,6 +1128,22 @@ export class GothicVfxManager {
     const g = this.gfx;
     g.clear();
 
+    for (let i = this.halos.length - 1; i >= 0; i -= 1) {
+      const h = this.halos[i]!;
+      h.life += dt;
+      if (h.life >= h.maxLife) {
+        this.halos.splice(i, 1);
+        continue;
+      }
+      const p = h.life / h.maxLife;
+      const alpha = h.alpha * (1 - p);
+      const scale = 0.92 + p * 0.22;
+      g.fillStyle(h.color, alpha * 0.55);
+      g.fillEllipse(h.x, h.y, h.rx * 2 * scale, h.ry * 2 * scale);
+      g.lineStyle(1.4, h.coreColor, alpha * 0.95);
+      g.strokeEllipse(h.x, h.y, h.rx * 1.45 * scale, h.ry * 1.45 * scale);
+    }
+
     for (let i = this.rings.length - 1; i >= 0; i -= 1) {
       const r = this.rings[i]!;
       r.life += dt;
@@ -1071,6 +1192,9 @@ export class GothicVfxManager {
       } else if (p.kind === 'dust') {
         p.vx *= 1 - 3.8 * dt;
         p.vy -= 18 * dt;
+      } else if (p.kind === 'mote') {
+        p.vx = p.vx * (1 - 1.2 * dt) + Math.sin(p.rot + p.life * 8) * 16 * dt;
+        p.vy -= 16 * dt;
       }
       p.x += p.vx * dt;
       p.y += p.vy * dt;
@@ -1104,6 +1228,12 @@ export class GothicVfxManager {
         g.fillEllipse(p.x, p.y, r * 1.45, r * 0.9);
         g.fillStyle(p.edgeColor, alpha * 0.16);
         g.fillCircle(p.x, p.y - r * 0.15, r * 0.42);
+      } else if (p.kind === 'mote') {
+        const r = p.size * (0.65 + alpha * 0.55);
+        g.fillStyle(p.color, alpha * 0.42);
+        g.fillCircle(p.x, p.y, r * 1.85);
+        g.fillStyle(p.edgeColor, alpha * 0.9);
+        g.fillCircle(p.x, p.y, r * 0.65);
       } else {
         g.fillStyle(p.color, alpha * 0.85);
         g.fillCircle(p.x, p.y, p.size * alpha);
@@ -1119,6 +1249,7 @@ export class GothicVfxManager {
     this.shards.length = 0;
     this.rings.length = 0;
     this.beams.length = 0;
+    this.halos.length = 0;
     for (const sprite of this.activeSprites) {
       this.scene.tweens?.killTweensOf(sprite);
       if (sprite.scene) sprite.destroy();

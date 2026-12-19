@@ -18,12 +18,11 @@ from typing import Dict, List, Tuple
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageOps
 
-REPO_ROOT = Path(r"C:\Users\lch68\Desktop\afterglow-v4")
-BRAIN_DIR = Path(r"C:\Users\lch68\.gemini\antigravity\brain\67dd9a0a-6000-4358-a29c-621d324a7064")
+REPO_ROOT = Path(__file__).resolve().parent.parent
 MASTERS_DIR = REPO_ROOT / "art" / "ai_masters"
 ASSETS_DIR = REPO_ROOT / "public" / "assets"
 
-# Provenance mapping: canonical master filename -> generated file in brain directory
+# Provenance mapping: canonical master filename -> historical source filename
 MASTER_SOURCES: Dict[str, str] = {
     # Hero key art & cartography
     "title_seraph_key.jpg": "soulslike_title_key_art_1797663887683.jpg",
@@ -79,17 +78,20 @@ MASTER_SOURCES: Dict[str, str] = {
 
 def sync_masters() -> None:
     MASTERS_DIR.mkdir(parents=True, exist_ok=True)
+    brain_env = os.environ.get("AFTERGLOW_BRAIN_DIR", "").strip()
+    brain_dir = Path(brain_env) if brain_env else None
     missing: List[str] = []
     for dst_name, src_name in MASTER_SOURCES.items():
         dst = MASTERS_DIR / dst_name
-        src = BRAIN_DIR / src_name
-        if src.exists():
-            shutil.copy2(src, dst)
-        elif not dst.exists():
-            missing.append(f"{dst_name} <- {src_name}")
+        if brain_dir is not None:
+            src = brain_dir / src_name
+            if src.exists():
+                shutil.copy2(src, dst)
+        if not dst.exists():
+            missing.append(f"{dst_name} (expected in {MASTERS_DIR})")
     if missing:
         raise FileNotFoundError("Missing AI master files:\n" + "\n".join(missing))
-    print(f"[OK] Archived {len(MASTER_SOURCES)} AI master paintings in {MASTERS_DIR}")
+    print(f"[OK] Verified {len(MASTER_SOURCES)} committed AI master paintings in {MASTERS_DIR}")
 
 
 def save_png(img: Image.Image, path: Path) -> None:
@@ -327,6 +329,44 @@ def draw_aura_ring(
     return out
 
 
+def add_secondary_cloak_drift(
+    frame: Image.Image,
+    drift_x: float = -4.0,
+    drift_y: float = 1.0,
+    veil_alpha: float = 0.42,
+    buoyancy_glow: Tuple[int, int, int, int] | None = None,
+) -> Image.Image:
+    """Adds subtle secondary cloth/cloak/veil trailing motion behind the lower-mid silhouette plus optional buoyancy glow."""
+    fw, fh = frame.size
+    arr = np.asarray(frame, dtype=np.float32)
+    # Extract torso-to-hem region (32%..88% height) as secondary cloth ribbon source
+    mask_band = np.zeros((fh, fw), dtype=np.float32)
+    y0, y1 = int(fh * 0.32), int(fh * 0.88)
+    mask_band[y0:y1, :] = np.linspace(0.25, 1.0, max(1, y1 - y0), dtype=np.float32)[:, None]
+
+    trail = arr.copy()
+    trail[:, :, 3] = arr[:, :, 3] * mask_band * veil_alpha
+    # Deepen trail tone slightly so main body silhouette stays crisp in front
+    trail[:, :, :3] *= 0.74
+    trail_img = Image.fromarray(np.clip(trail, 0, 255).astype(np.uint8), mode="RGBA")
+    shifted = Image.new("RGBA", (fw, fh), (0, 0, 0, 0))
+    shifted.alpha_composite(trail_img, (int(round(drift_x)), int(round(drift_y))))
+    shifted = shifted.filter(ImageFilter.GaussianBlur(radius=0.6))
+
+    out = Image.new("RGBA", (fw, fh), (0, 0, 0, 0))
+    if buoyancy_glow is not None:
+        glow = Image.new("RGBA", (fw, fh), (0, 0, 0, 0))
+        gd = ImageDraw.Draw(glow, "RGBA")
+        cx, cy = fw // 2, int(fh * 0.78)
+        rx, ry = int(fw * 0.24), max(4, int(fh * 0.06))
+        gd.ellipse([cx - rx, cy - ry, cx + rx, cy + ry], outline=buoyancy_glow, width=2)
+        glow = glow.filter(ImageFilter.GaussianBlur(radius=1.4))
+        out.alpha_composite(glow)
+    out.alpha_composite(shifted)
+    out.alpha_composite(frame)
+    return out
+
+
 def make_veil_broken_variant(base_frame: Image.Image) -> Image.Image:
     """Creates a chilling steel-desaturated + cyan electrical fracture variant for Veil-Broken states."""
     arr = np.asarray(base_frame, dtype=np.float32)
@@ -369,22 +409,22 @@ def compose_player_spritesheet(class_id: str, master_file: str) -> None:
     def put(idx: int, im: Image.Image) -> None:
         sheet.alpha_composite(im, ((idx % 8) * 96, (idx // 8) * 96))
 
-    # 0..3 idle
-    for i, (sy, dy) in enumerate([(1.00, 0), (1.022, -1), (1.00, 0), (0.985, 1)]):
-        put(i, transform_frame(base, sy=sy, dy=dy))
+    # 0..3 idle (gentle cloak breath)
+    for i, (sy, dy, dx_c) in enumerate([(1.00, 0, -1.5), (1.022, -1, -3.0), (1.00, 0, -2.0), (0.985, 1, -1.0)]):
+        put(i, add_secondary_cloak_drift(transform_frame(base, sy=sy, dy=dy), drift_x=dx_c, drift_y=0.5, veil_alpha=0.34))
 
-    # 4..9 run (6 frames)
+    # 4..9 run (6 frames w/ dynamic trailing cloak)
     for i, (dy, ang, sx, sy) in enumerate([
         (-2, 7, 1.03, 0.98), (-4, 9, 1.05, 0.96), (-1, 6, 1.01, 1.00),
         (-2, 8, 1.03, 0.98), (-4, 10, 1.05, 0.96), (0, 5, 1.00, 1.00),
     ]):
-        put(4 + i, transform_frame(base, dy=dy, angle_deg=ang, sx=sx, sy=sy))
+        put(4 + i, add_secondary_cloak_drift(transform_frame(base, dy=dy, angle_deg=ang, sx=sx, sy=sy), drift_x=-6.0 - (i % 2) * 2.0, drift_y=-1.0, veil_alpha=0.45))
 
-    # 10..11 jump, 12..13 fall, 14..15 climb
-    put(10, transform_frame(base, dy=-4, sy=1.07, sx=0.95, angle_deg=4))
-    put(11, transform_frame(base, dy=-6, sy=1.09, sx=0.93, angle_deg=6))
-    put(12, transform_frame(base, dy=-2, sy=1.04, sx=0.96, angle_deg=-5))
-    put(13, transform_frame(base, dy=0, sy=1.02, sx=0.98, angle_deg=-7))
+    # 10..11 jump, 12..13 fall (with buoyant orbital veil drift & subtle golden/cyan uplift aura), 14..15 climb
+    put(10, add_secondary_cloak_drift(transform_frame(base, dy=-4, sy=1.07, sx=0.95, angle_deg=4), drift_x=-3.5, drift_y=4.0, veil_alpha=0.44, buoyancy_glow=(240, 205, 120, 145)))
+    put(11, add_secondary_cloak_drift(transform_frame(base, dy=-6, sy=1.09, sx=0.93, angle_deg=6), drift_x=-4.5, drift_y=5.0, veil_alpha=0.48, buoyancy_glow=(135, 225, 255, 165)))
+    put(12, add_secondary_cloak_drift(transform_frame(base, dy=-2, sy=1.04, sx=0.96, angle_deg=-5), drift_x=-5.0, drift_y=-4.0, veil_alpha=0.46, buoyancy_glow=(240, 205, 120, 130)))
+    put(13, add_secondary_cloak_drift(transform_frame(base, dy=0, sy=1.02, sx=0.98, angle_deg=-7), drift_x=-6.0, drift_y=-5.0, veil_alpha=0.46, buoyancy_glow=(135, 225, 255, 145)))
     put(14, transform_frame(base, dy=-3, angle_deg=-3))
     put(15, transform_frame(base, dy=1, angle_deg=3))
 
@@ -485,13 +525,13 @@ def compose_boss_spritesheet(boss_id: str, master_file: str, veil_broken_master:
     def put(idx: int, im: Image.Image) -> None:
         sheet.alpha_composite(im, ((idx % 8) * 160, (idx // 8) * 160))
 
-    # 0..3 idle (majestic hover/breath)
-    for i, (dy, sy) in enumerate([(0, 1.00), (-3, 1.02), (-1, 1.01), (1, 0.99)]):
-        put(i, transform_frame(base, dy=dy, sy=sy))
+    # 0..3 idle (majestic hover/breath + subtle veil sway)
+    for i, (dy, sy, dx_c) in enumerate([(0, 1.00, -2.0), (-3, 1.02, -4.0), (-1, 1.01, -3.0), (1, 0.99, -1.5)]):
+        put(i, add_secondary_cloak_drift(transform_frame(base, dy=dy, sy=sy), drift_x=dx_c, drift_y=1.5, veil_alpha=0.38))
 
     # 4..7 move
     for i, (dy, ang) in enumerate([(-3, 5), (-5, 7), (-2, 5), (0, 3)]):
-        put(4 + i, transform_frame(base, dy=dy, angle_deg=ang))
+        put(4 + i, add_secondary_cloak_drift(transform_frame(base, dy=dy, angle_deg=ang), drift_x=-7.0 - (i % 2) * 3.0, drift_y=1.0, veil_alpha=0.45))
 
     # 8..11 telegraph (ominous golden-crimson flash windup)
     for i in range(4):
@@ -556,13 +596,13 @@ def compose_enemy_spritesheet(enemy_id: str, master_file: str) -> None:
     def put(idx: int, im: Image.Image) -> None:
         sheet.alpha_composite(im, ((idx % 8) * 96, (idx // 8) * 96))
 
-    # 0..3 idle
-    for i, (dy, sy) in enumerate([(0, 1.00), (-2, 1.02), (0, 1.00), (1, 0.99)]):
-        put(i, transform_frame(base, dy=dy, sy=sy))
+    # 0..3 idle (subtle cloak/veil breath)
+    for i, (dy, sy, dx_c) in enumerate([(0, 1.00, -1.0), (-2, 1.02, -2.5), (0, 1.00, -1.5), (1, 0.99, -0.5)]):
+        put(i, add_secondary_cloak_drift(transform_frame(base, dy=dy, sy=sy), drift_x=dx_c, drift_y=1.0, veil_alpha=0.34))
 
     # 4..7 patrol
     for i, (dy, ang) in enumerate([(-2, 6), (-4, 8), (-1, 5), (0, 3)]):
-        put(4 + i, transform_frame(base, dy=dy, angle_deg=ang))
+        put(4 + i, add_secondary_cloak_drift(transform_frame(base, dy=dy, angle_deg=ang), drift_x=-4.5, drift_y=0.5, veil_alpha=0.40))
 
     # 8..11 telegraph
     for i in range(4):
@@ -717,15 +757,111 @@ def compose_title_map_and_backgrounds() -> None:
         far_arr[:, :, 3] = far_alpha[:, :, 0]
         save_png(Image.fromarray(np.clip(far_arr, 0, 255).astype(np.uint8), mode="RGBA"), ASSETS_DIR / "backgrounds" / f"bg_{zname}_far.png")
 
-        # MID layer (depth -55, TileSprite scroll 0.35): seamless drifting atmospheric low mist & subtle depth haze (top 68% fully transparent!)
-        mid_arr = np.zeros((720, 1280, 4), dtype=np.float32)
+        # MID layer (depth -55, TileSprite scroll 0.35): seamless dark gothic architectural silhouettes + atmospheric haze
+        # Period = 320px (4 bays across 1280px) so TileSprite tiling is 100% seamless.
+        mid_img = Image.new("RGBA", (1280, 720), (0, 0, 0, 0))
+        md = ImageDraw.Draw(mid_img, "RGBA")
+        span = 320
+        sil_col = (
+            max(8, int(mist_rgb[0] * 0.62)),
+            max(8, int(mist_rgb[1] * 0.62)),
+            max(12, int(mist_rgb[2] * 0.66)),
+        )
+        rim_col = (
+            min(255, sil_col[0] + 24),
+            min(255, sil_col[1] + 24),
+            min(255, sil_col[2] + 28),
+        )
+        accent_col = (
+            (235, 175, 72) if zname in ("bellwether", "meridian", "spire")
+            else (120, 210, 185) if zname in ("cistern", "cloister")
+            else (95, 185, 235)
+        )
+
+        for bay in range(4):
+            x0 = bay * span
+            x1 = x0 + span
+            xm = x0 + span // 2
+
+            # Tapered gothic pier & pointed arch silhouette (open sky top, grounded lower arcades)
+            arch_pts = [(x0, 250), (x1, 250), (x1, 720), (x1 - 24, 720), (x1 - 24, 410)]
+            for si in range(21):
+                ta = si / 20.0
+                ax = (x1 - 24) * (1.0 - ta) + (x0 + 24) * ta
+                ay = 290 + (abs(ta - 0.5) * 2.0) ** 1.55 * 120
+                arch_pts.append((ax, ay))
+            arch_pts.extend([(x0 + 24, 410), (x0 + 24, 720), (x0, 720)])
+            md.polygon(arch_pts, fill=(*sil_col, 195))
+
+            if zname in ("bellwether", "spire"):
+                # Flying buttresses + hanging chains
+                md.arc([x0 + 18, 235, x0 + 108, 330], 195, 340, fill=(*rim_col, 145), width=4)
+                md.arc([x1 - 108, 235, x1 - 18, 330], 200, 345, fill=(*rim_col, 145), width=4)
+                # Hanging iron chain & distant censer silhouette
+                md.line([(xm, 290), (xm, 365)], fill=(*rim_col, 150), width=2)
+                md.polygon([(xm - 6, 365), (xm + 6, 365), (xm + 4, 384), (xm, 392), (xm - 4, 384)], fill=(*accent_col, 150))
+            elif zname == "causeway":
+                # Viaduct upper aqueduct span + hanging pilgrim chains
+                md.rectangle([x0, 224, x1, 252], fill=(*sil_col, 205))
+                for bx in range(x0 + 14, x1 - 14, 44):
+                    md.rectangle([bx, 208, bx + 18, 224], fill=(*sil_col, 205))
+                md.line([(xm - 48, 298), (xm - 48, 390)], fill=(*rim_col, 130), width=2)
+                md.line([(xm + 48, 298), (xm + 48, 405)], fill=(*rim_col, 130), width=2)
+            elif zname == "cistern":
+                # Heavy iron sluice bars, aqueduct pipes & hanging chains
+                md.rectangle([x0 + 24, 260, x1 - 24, 276], fill=(*rim_col, 165))
+                for px in (x0 + 70, xm, x1 - 70):
+                    md.line([(px, 276), (px, 412)], fill=(*sil_col, 185), width=5)
+                md.ellipse([xm - 26, 310, xm + 26, 362], outline=(*accent_col, 115), width=3)
+            elif zname == "cloister":
+                # Glass conservatory lancet ribs & vine trails
+                md.arc([x0 + 36, 175, x1 - 36, 415], 180, 360, fill=(*rim_col, 155), width=4)
+                md.line([(xm, 175), (xm, 290)], fill=(*rim_col, 130), width=2)
+                md.line([(x0 + 62, 295), (x0 + 72, 415), (x0 + 58, 495)], fill=(*accent_col, 115), width=3)
+            elif zname == "meridian":
+                # Rotating astrolabe rings
+                md.ellipse([xm - 54, 172, xm + 54, 280], outline=(*accent_col, 130), width=3)
+                md.ellipse([xm - 36, 190, xm + 36, 262], outline=(*rim_col, 145), width=2)
+
+            if zname == "spire":
+                # Additional astrolabe ring behind spire bays
+                md.ellipse([xm - 48, 185, xm + 48, 281], outline=(*accent_col, 135), width=3)
+
+        # Draw pier columns, capitals, and spires at every boundary including x = 0 and x = 1280 for seamless TileSprite wrap
+        for b_idx in range(5):
+            xp = b_idx * span
+            md.rectangle([xp - 14, 235, xp + 22, 720], fill=(*sil_col, 210))
+            md.rectangle([xp - 20, 400, xp + 28, 416], fill=(*rim_col, 170))
+            if b_idx < 4:
+                if zname in ("bellwether", "spire"):
+                    spire_y = 118 if (b_idx % 2 == 0) else 156
+                    md.polygon([(xp + 3, 250), (xp + 12, spire_y), (xp + 21, 250)], fill=(*sil_col, 205))
+                elif zname == "meridian":
+                    md.polygon([(xp + 3, 250), (xp + 12, 138), (xp + 21, 250)], fill=(*sil_col, 205))
+
+        # Seamless horizontal wrap-padded Gaussian blur (x=0 and x=1279 wrap identically)
+        raw_mid = np.asarray(mid_img, dtype=np.uint8)
+        wrapped_pad = np.hstack([raw_mid[:, -16:, :], raw_mid, raw_mid[:, :16, :]])
+        blurred_pad = np.asarray(
+            Image.fromarray(wrapped_pad, mode="RGBA").filter(ImageFilter.GaussianBlur(radius=0.7)),
+            dtype=np.float32,
+        )
+        mid_arr = blurred_pad[:, 16:-16, :].copy()
         xs_rad = np.linspace(0.0, 4.0 * math.pi, 1280, dtype=np.float32)[None, :]
-        wave = 0.5 + 0.35 * np.sin(xs_rad) + 0.15 * np.cos(xs_rad * 2.0 + 0.9)
-        bot_mist = np.clip((ys[:, :, 0] - 0.66) / 0.34, 0.0, 1.0)
+        wave = 0.55 + 0.30 * np.sin(xs_rad) + 0.15 * np.cos(xs_rad * 2.0 + 0.9)
+        bot_mist = np.clip((ys[:, :, 0] - 0.64) / 0.36, 0.0, 1.0)
+        mist_alpha = np.clip(bot_mist * wave * 120.0, 0.0, 128.0)
+
+        # Fade lower architectural silhouette softly into atmospheric haze
+        arch_a = mid_arr[:, :, 3] * (1.0 - bot_mist * 0.48)
+        out_a = np.maximum(arch_a, mist_alpha)
         for c in range(3):
-            mid_arr[:, :, c] = mist_rgb[c] * 0.85
-        mid_arr[:, :, 3] = np.clip(bot_mist * wave * 125.0, 0.0, 130.0)
-        save_png(Image.fromarray(mid_arr.astype(np.uint8), mode="RGBA"), ASSETS_DIR / "backgrounds" / f"bg_{zname}_mid.png")
+            sil_c = mid_arr[:, :, c]
+            mist_c = mist_rgb[c] * 0.88
+            blend_t = np.where(out_a > 1e-3, mist_alpha / np.maximum(out_a, 1.0), 1.0) * 0.65
+            mid_arr[:, :, c] = np.where(arch_a > 4.0, sil_c * (1.0 - blend_t) + mist_c * blend_t, mist_c)
+        mid_arr[:, :, 3] = out_a
+        save_png(Image.fromarray(np.clip(mid_arr, 0, 255).astype(np.uint8), mode="RGBA"), ASSETS_DIR / "backgrounds" / f"bg_{zname}_mid.png")
     print("  [BACKGROUNDS] All 6 zone 3-layer seamless parallax sets composed (18 PNGs).")
 
 
@@ -740,11 +876,8 @@ def upgrade_tilesets_with_painted_stone() -> None:
     stone_tile_64 = ImageOps.fit(stone_src, (64, 64), method=Image.Resampling.LANCZOS)
     stone_tile_32 = ImageOps.fit(stone_src, (32, 32), method=Image.Resampling.LANCZOS)
 
-    # Tiles (0-based index in 8x4 = 32 grid) that are pure stone masonry surfaces to enrich with real painted stone grain:
-    # GID 1 (idx 0): solid ashlar, GID 2 (idx 1): top ledge, GID 3 (idx 2): brick backdrop,
-    # GID 4 (idx 3): pointed arch, GID 7 (idx 6): cracked pillar, GID 11 (idx 10): stone slab,
-    # GID 12 (idx 11): altar plinth, plus masonry variants idx 16..22
-    stone_indices = {0, 1, 2, 3, 6, 10, 11, 16, 17, 18, 19, 20, 21, 22}
+    # Pure stone masonry surfaces (preserve idx 5 stained glass lancet & idx 20 stained glass crown glare!)
+    stone_indices = {0, 1, 2, 3, 6, 10, 11, 16, 17, 18, 19, 21, 22, 26, 27, 28}
 
     biome_tints = {
         "gothic_stone_32": (1.00, 0.98, 0.96),
@@ -782,8 +915,11 @@ def upgrade_tilesets_with_painted_stone() -> None:
 
             orig = ts_arr[y0 : y0 + 32, x0 : x0 + 32, :]
             mask = (orig[:, :, 3:4] > 20.0).astype(np.float32)
-            # Blend 68% real painted stone grain + 32% original tile architectural cues (bevels/arches/cracks)
-            blended = orig[:, :, :3] * 0.32 + patch * 0.68
+            # Preserve dark mortar lines & bevel highlights while blending painted stonework
+            lum_orig = (0.299 * orig[:, :, 0] + 0.587 * orig[:, :, 1] + 0.114 * orig[:, :, 2])[:, :, None]
+            mortar_keep = np.clip((lum_orig - 18.0) / 14.0, 0.25, 1.0)
+            patch_contrast = np.clip((patch - 58.0) * 1.12 + 58.0, 0.0, 255.0)
+            blended = (orig[:, :, :3] * 0.36 + patch_contrast * 0.64) * mortar_keep
             ts_arr[y0 : y0 + 32, x0 : x0 + 32, :3] = orig[:, :, :3] * (1.0 - mask) + blended * mask
 
         final_ts = Image.fromarray(np.clip(ts_arr, 0, 255).astype(np.uint8), mode="RGBA")

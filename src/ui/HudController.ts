@@ -1,4 +1,5 @@
 import './styles/gothic-hud.css';
+import './styles/gothic-polish.css';
 import classesData from '../data/progression/starting-classes.json';
 import weaponsData from '../data/combat/weapons-and-rites.json';
 import diagnosticTiersData from '../data/lore/astrolabe-diagnostic-tiers.json';
@@ -8,6 +9,10 @@ import {
   formatInputSourceLabel,
   type GameAction,
 } from '../domain/input/InputActions';
+import {
+  parseInteractPromptParts,
+  stripEnglishSuffix,
+} from '../domain/narrative/KoreanText';
 import { selectTieredText, type AstrolabeTier } from '../domain/quests/StoryState';
 import type { SkyAlertStage } from '../domain/world/SkyAlertSystem';
 import { resolveAssetUrl } from '../infrastructure/assets/resolveAssetUrl';
@@ -66,7 +71,7 @@ export interface HudSnapshot {
   readonly ripostePrompt?: string | null;
   readonly boss?: HudBossSnapshot | null;
   readonly audioMuted?: boolean;
-  readonly activeDevice?: 'kbm' | 'gamepad';
+  readonly activeDevice?: 'kbm' | 'gamepad' | 'touch';
   readonly promptLabels?: Partial<Record<GameAction, string>>;
 }
 
@@ -158,6 +163,32 @@ const WEAPON_ICON_MAP: Readonly<Record<string, string>> = {
   seraphic_estoc: 'assets/sprites/weapons/seraphic_estoc.png',
 };
 
+const CLASS_DIAG_TIER2_KO: Readonly<Record<string, string>> = {
+  wayfarer_knight: '위상 개체 · 유랑검',
+  choir_cleric: '위상 개체 · 성가 사제',
+  star_reader: '위상 개체 · 성좌 관측',
+  inquisitor: '위상 개체 · 심문 장병',
+  leaden_penitent: '위상 개체 · 납갑 차폐',
+  excommunicated_blade: '위상 개체 · 파문 은신',
+};
+
+const CLASS_DIAG_TIER3_KO: Readonly<Record<string, string>> = {
+  wayfarer_knight: '지상 표본 · 순례 기사',
+  choir_cleric: '지상 표본 · 공명 치유',
+  star_reader: '지상 표본 · 광학 해독',
+  inquisitor: '지상 표본 · 절연 창병',
+  leaden_penitent: '지상 표본 · 방호 고행',
+  excommunicated_blade: '지상 표본 · 궤도 일탈',
+};
+
+const BOSS_DIAG_TIER2_KO: Readonly<Record<string, string>> = {
+  auriel_warden_04: '경비 기체 04호',
+  drainer_02: '배수 통제기 02호',
+  orchard_prime: '온실 관리 중추',
+  vigil_nexus: '고원 표적 중계기',
+  golden_shepherd_crown: '궤도 하향 중계핵',
+};
+
 function resolveWeaponIconUrl(weaponId: string): string {
   return resolveAssetUrl(WEAPON_ICON_MAP[weaponId] ?? 'assets/sprites/weapons/wayfarer_longsword.png');
 }
@@ -230,15 +261,6 @@ function getSpeakerIconSvg(muted: boolean): string {
     return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4V5zM16 9l5 6M21 9l-5 6"/></svg>';
   }
   return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>';
-}
-
-function parseInteractPrompt(raw: string, fallbackKey = 'E'): { key: string; label: string } {
-  const trimmed = raw.trim();
-  const match = /^\[([^\]]+)\]\s*(.+)$/.exec(trimmed);
-  if (match) {
-    return { key: match[1]!, label: match[2]! };
-  }
-  return { key: fallbackKey, label: trimmed };
 }
 
 /**
@@ -512,7 +534,7 @@ export class HudController {
 
       <div class="ag-frame ag-riposte-prompt" data-el="riposte-prompt" role="status" aria-live="polite">
         <span class="ag-keycap" data-el="riposte-key">LMB / F</span>
-        <span data-el="riposte-label">치명타 (Riposte)</span>
+        <span data-el="riposte-label">치명타</span>
       </div>
 
       <div class="ag-frame ag-interact-prompt" data-el="interact-prompt" role="status" aria-live="polite">
@@ -785,6 +807,24 @@ export class HudController {
   }
 
   private renderLegendRows(snapshot?: HudSnapshot): void {
+    if (snapshot?.activeDevice === 'touch') {
+      const touchRows: ReadonlyArray<readonly [string, string]> = [
+        ['이동 / 사다리', '좌측 부유 패드'],
+        ['도약 / 공중 부유', '도약 · 착지 전 길게 누름'],
+        ['약공격 / 강공격', '우측 주 버튼 · 길게 누름'],
+        ['방어·패리 / 회피', '우측 보조 호 버튼'],
+        ['성술 / 치유 성유', '우측 상단 호 버튼'],
+        ['상호작용 / 메뉴', '근접 버튼 / 상단 아이콘'],
+      ];
+      this.legendRowsEl.innerHTML = touchRows
+        .map(
+          ([label, keys]) =>
+            `<div class="ag-legend-row"><span>${label}</span><span class="ag-legend-keys">${keys}</span></div>`,
+        )
+        .join('');
+      return;
+    }
+
     const left = this.resolveActionLabel('move_left', snapshot);
     const right = this.resolveActionLabel('move_right', snapshot);
     const down = this.resolveActionLabel('move_down', snapshot);
@@ -876,11 +916,14 @@ export class HudController {
     if (key === this.prevPromptsKey) return;
     this.prevPromptsKey = key;
 
-    this.riteKeycapEl.textContent = riteKey;
-    this.flaskSubEl.textContent = `[${healKey}] 성유`;
+    const isTouch = device === 'touch';
+    this.root.classList.toggle('is-touch-device', isTouch);
+    this.riteKeycapEl.textContent = isTouch ? '터치' : riteKey;
+    this.riteKeycapEl.classList.toggle('is-touch-keycap', isTouch);
+    this.flaskSubEl.textContent = isTouch ? '치유 성유' : `[${healKey}] 성유`;
     this.mapKeyEl.textContent = mapKey;
     this.equipKeyEl.textContent = equipKey;
-    this.tierHintEl.textContent = `[${tierKey}]`;
+    this.tierHintEl.textContent = isTouch ? '전환' : `[${tierKey}]`;
     this.settingsKeyEl.textContent = pauseKey;
     this.renderLegendRows(snapshot);
   }
@@ -891,14 +934,15 @@ export class HudController {
     const level = Math.max(1, Math.floor(snapshot.level ?? 1));
     const resolvedWeaponId = snapshot.weaponId ?? classRec?.startingWeaponId ?? 'wayfarer_longsword';
     const weaponRec = WEAPON_MAP.get(resolvedWeaponId);
-    const weaponName =
+    const rawWeaponName =
       snapshot.weaponNameKo ??
       (weaponRec ? (tier >= 2 ? weaponRec.techName : weaponRec.mythName) : resolvedWeaponId);
+    const weaponName = tier >= 2 ? stripEnglishSuffix(rawWeaponName) : rawWeaponName;
     const diagText =
       tier >= 3
-        ? `CANTICLE::${snapshot.classId.toUpperCase()}`
+        ? (CLASS_DIAG_TIER3_KO[snapshot.classId] ?? '지상 표본 · 순례자')
         : tier >= 2
-          ? `UNIT::${snapshot.classId.toUpperCase()}`
+          ? (CLASS_DIAG_TIER2_KO[snapshot.classId] ?? '위상 개체 · 순례자')
           : '';
 
     const key = `${snapshot.classId}|${level}|${className}|${resolvedWeaponId}|${weaponName}|${tier}`;
@@ -955,7 +999,7 @@ export class HudController {
     const pct = clampPct(cur, max).toFixed(2);
     this.resLabelEl.textContent = tier >= 2 ? '공명 간섭' : '신앙 공명';
     this.resOverloadBadgeEl.textContent =
-      tier >= 2 ? (overloaded ? 'RESONANCE_ERR' : 'OVERLOAD') : overloaded ? '공명 폭주' : '과열 경고';
+      tier >= 2 ? (overloaded ? '간섭 과부하' : '열폭주 임박') : overloaded ? '공명 폭주' : '과열 경고';
     this.resValEl.textContent = `${cur} / ${max}`;
     this.resFillEl.style.width = `${pct}%`;
     this.resRowEl.classList.toggle('is-discharge-ready', dischargeReady);
@@ -966,7 +1010,8 @@ export class HudController {
   private syncRite(snapshot: HudSnapshot, tier: AstrolabeTier): void {
     const riteRec = RITE_MAP.get(snapshot.riteId);
     const kind = riteRec?.kind ?? 'pulse';
-    const name = snapshot.riteNameKo ?? (riteRec ? (tier >= 2 ? riteRec.techName : riteRec.mythName) : snapshot.riteId);
+    const rawName = snapshot.riteNameKo ?? (riteRec ? (tier >= 2 ? riteRec.techName : riteRec.mythName) : snapshot.riteId);
+    const name = tier >= 2 ? stripEnglishSuffix(rawName) : rawName;
     const cost = Math.max(0, Math.round(snapshot.riteCost ?? riteRec?.interferenceCost ?? 0));
     const cdRem = Math.max(0, snapshot.riteCooldownRemainingSec ?? 0);
     const defaultCdTotal = riteRec ? riteRec.cooldownFrames / 60 : 3;
@@ -998,7 +1043,7 @@ export class HudController {
 
     this.flaskValEl.textContent = String(flask);
     this.residueValEl.textContent = String(residue);
-    this.residueSubEl.textContent = tier >= 3 ? 'RESIDUE' : '잔재';
+    this.residueSubEl.textContent = tier >= 3 ? '공명 잔재' : '잔재';
   }
 
   private syncZoneAndTier(snapshot: HudSnapshot, tier: AstrolabeTier): void {
@@ -1031,11 +1076,11 @@ export class HudController {
     if (stage === 'grace') {
       this.skyLabelEl.textContent = '은총';
       this.skySubEl.textContent = tier >= 2 ? `대기 안정 · ${heatRounded}%` : '고요한 하늘';
-      this.skyDiagEl.textContent = tier >= 2 ? 'CANTICLE_IDLE' : '';
+      this.skyDiagEl.textContent = tier >= 3 ? '궤도 침묵' : tier >= 2 ? '대기 안정' : '';
     } else if (stage === 'gaze') {
       this.skyLabelEl.textContent = '응시의 식';
       this.skySubEl.textContent = tier >= 2 ? `전도성 폭우 · ${heatRounded}%` : '먹구름과 푸른 번개';
-      this.skyDiagEl.textContent = tier >= 2 ? 'VIGIL_LOCK' : '';
+      this.skyDiagEl.textContent = tier >= 3 ? '표적 추적 중' : tier >= 2 ? '응시 포착' : '';
     } else {
       this.skyLabelEl.textContent = '가지치기의 천벌';
       this.skySubEl.textContent = beamActive
@@ -1045,40 +1090,53 @@ export class HudController {
         : tier >= 2
           ? `열선 집속 ${telegraphPct}%`
           : '천벌이 내려옵니다';
-      this.skyDiagEl.textContent = tier >= 2 ? (beamActive ? 'PRUNE_ACTIVE' : 'PRUNE_ARM') : '';
+      this.skyDiagEl.textContent = tier >= 2 ? (beamActive ? '열선 투사' : '집속 경보') : '';
     }
   }
 
   private syncInteractPrompt(prompt: string | null, snapshot: HudSnapshot): void {
     const normalized = prompt ? prompt.trim() : '';
-    if (normalized === this.prevInteractKey) return;
-    this.prevInteractKey = normalized;
+    const device = snapshot.activeDevice ?? 'kbm';
+    const isTouch = device === 'touch';
+    const cacheKey = `${normalized}|${device}`;
+    if (cacheKey === this.prevInteractKey) return;
+    this.prevInteractKey = cacheKey;
 
     if (!normalized) {
-      this.interactPromptEl.classList.remove('is-visible');
+      this.interactPromptEl.classList.remove('is-visible', 'is-touch-prompt');
       return;
     }
 
-    const parsed = parseInteractPrompt(normalized, this.resolveActionLabel('interact', snapshot));
-    this.interactKeyEl.textContent = parsed.key;
-    this.interactLabelEl.textContent = parsed.label;
+    const parsed = parseInteractPromptParts(normalized, this.resolveActionLabel('interact', snapshot));
+    const displayLabel = isTouch
+      ? parsed.label.replace(/\[[^\]]+\]\s*/g, '').replace(/\s{2,}/g, ' ').trim()
+      : parsed.label;
+    this.interactPromptEl.classList.toggle('is-touch-prompt', isTouch);
+    this.interactKeyEl.hidden = isTouch;
+    this.interactKeyEl.textContent = isTouch ? '' : parsed.key;
+    this.interactLabelEl.textContent = displayLabel;
     this.interactPromptEl.classList.add('is-visible');
   }
 
   private syncRipostePrompt(prompt: string | null, snapshot: HudSnapshot): void {
     const normalized = prompt ? prompt.trim() : '';
-    if (normalized === this.prevRiposteKey) return;
-    this.prevRiposteKey = normalized;
+    const device = snapshot.activeDevice ?? 'kbm';
+    const isTouch = device === 'touch';
+    const cacheKey = `${normalized}|${device}`;
+    if (cacheKey === this.prevRiposteKey) return;
+    this.prevRiposteKey = cacheKey;
 
     if (!normalized) {
-      this.ripostePromptEl.classList.remove('is-visible');
+      this.ripostePromptEl.classList.remove('is-visible', 'is-touch-prompt');
       return;
     }
 
     const lightKey = this.resolveActionLabel('light_attack', snapshot);
-    const parsed = parseInteractPrompt(normalized, lightKey);
-    this.riposteKeyEl.textContent = parsed.key;
-    this.riposteLabelEl.textContent = parsed.label;
+    const parsed = parseInteractPromptParts(normalized, lightKey);
+    this.ripostePromptEl.classList.toggle('is-touch-prompt', isTouch);
+    this.riposteKeyEl.hidden = isTouch;
+    this.riposteKeyEl.textContent = isTouch ? '' : parsed.key;
+    this.riposteLabelEl.textContent = stripEnglishSuffix(parsed.label);
     this.ripostePromptEl.classList.add('is-visible');
   }
 
@@ -1136,8 +1194,9 @@ export class HudController {
 
     this.bossNameEl.textContent = resolvedTitle;
     this.bossPhaseEl.hidden = boss.phase !== 2;
-    this.bossPhaseEl.textContent = tier >= 2 ? 'PHASE 2 · RAIL SURGE' : '제2위상';
-    this.bossDiagEl.textContent = tier >= 2 ? (veilBroken ? 'STEEL_CORE' : boss.id.toUpperCase()) : '';
+    this.bossPhaseEl.textContent = tier >= 2 ? '제2위상 · 과부하 방출' : '제2위상';
+    this.bossDiagEl.textContent =
+      tier >= 2 ? (veilBroken ? '강철 심핵 노출' : (BOSS_DIAG_TIER2_KO[boss.id] ?? '고위 경비 개체')) : '';
 
     const hpPct = clampPct(hp, maxHp).toFixed(2);
     this.bossHpNumEl.textContent = `${hp} / ${maxHp}`;
@@ -1145,7 +1204,8 @@ export class HudController {
     this.bossHpTrailEl.style.width = `${hpPct}%`;
 
     if (veilBroken) {
-      this.bossVeilLabelEl.textContent = 'STEEL CORE EXPOSED · 강철 코어 노출 (피해 1.5×)';
+      this.bossVeilLabelEl.textContent =
+        tier >= 2 ? '강철 심핵 노출 (피해 1.5×)' : '장막 붕괴 · 약점 노출 (피해 1.5×)';
       this.bossVeilValEl.textContent = `${brokenRem.toFixed(1)}s`;
     } else if (veilResisting) {
       this.bossVeilLabelEl.textContent = tier >= 2 ? '외피 안정화 (저항 중)' : '황금 장막 안정화';

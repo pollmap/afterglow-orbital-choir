@@ -417,14 +417,14 @@ def _draw_ashlar_tile_block(
 
     t = np.clip(sub_n * 0.85 + 0.12, 0.0, 1.0)[..., None]
     base = np.array(shadow, dtype=np.float32) * (1.0 - t) + np.array(mid, dtype=np.float32) * t
-    pos = np.clip(bevel * 1.8, 0.0, 1.0)[..., None]
-    neg = np.clip(-bevel * 1.8, 0.0, 1.0)[..., None]
+    pos = np.clip(bevel * 2.1, 0.0, 1.0)[..., None]
+    neg = np.clip(-bevel * 2.1, 0.0, 1.0)[..., None]
     base = base * (1.0 - pos) + np.array(light, dtype=np.float32) * pos
-    base = base * (1.0 - neg) + np.array((12, 14, 20), dtype=np.float32) * neg
+    base = base * (1.0 - neg) + np.array((8, 10, 15), dtype=np.float32) * neg
 
     rgba_arr[y0:y1, x0:x1, :3] = np.clip(base, 0, 255).astype(np.uint8)
     rgba_arr[y0:y1, x0:x1, 3] = 255
-    h_arr[y0:y1, x0:x1] = np.clip(0.60 + sub_n * 0.24 + bevel * 0.42, 0.15, 0.98)
+    h_arr[y0:y1, x0:x1] = np.clip(0.58 + sub_n * 0.25 + bevel * 0.48, 0.12, 0.98)
 
 
 def make_biome_tile(gid: int, pal: dict) -> tuple[np.ndarray, np.ndarray]:
@@ -530,13 +530,15 @@ def make_biome_tile(gid: int, pal: dict) -> tuple[np.ndarray, np.ndarray]:
                     continue
                 d1, d2 = abs(((x + y) % 8) - 4), abs(((x - y + 64) % 8) - 4)
                 if d1 == 0 or d2 == 0 or x in (15, 16) or (gid == 6 and y == 15):
-                    arr[y, x] = (20, 18, 24, 255)
-                    hmap[y, x] = 0.80
+                    arr[y, x] = (16, 15, 20, 255)
+                    hmap[y, x] = 0.84
                 else:
                     radial = math.hypot((x - 15.5) / 12.0, (y - 15.5) / 16.0)
-                    c = mix(pal["glass_edge"], pal["glass_core"], max(0.0, min(1.0, (0.45 if (x < 8 or x > 23) else 1.0) - radial * 0.55 + n_grid[y, x] * 0.2)))
+                    glare = max(0.0, 1.0 - math.hypot((x - 13.0) / 8.0, (y - 11.0) / 10.0))
+                    c = mix(pal["glass_edge"], pal["glass_core"], max(0.0, min(1.0, (0.50 if (x < 8 or x > 23) else 1.05) - radial * 0.50 + n_grid[y, x] * 0.18)))
+                    c = mix(c, (255, 246, 210), glare * 0.42)
                     arr[y, x] = (*c, 255)
-                    hmap[y, x] = 0.36 + n_grid[y, x] * 0.1
+                    hmap[y, x] = 0.34 + n_grid[y, x] * 0.1 + glare * 0.14
     elif gid in (7, 22, 23):
         for y in range(32):
             for x in range(4, 28):
@@ -2114,6 +2116,103 @@ def generate_props_vfx_ui() -> list[tuple[Path, int, int]]:
             for cx, cy in [(14, 14), (114, 14), (14, 114), (114, 114)]:
                 d.ellipse([cx - 7, cy - 7, cx + 7, cy + 7], fill=rgba(C["gold_glow"]), outline=rgba(C["obsidian"]), width=2)
         p = UI_DIR / f"{uid}.png"; save_png(apply_painterly_finish(c.resize((64, 64), Image.Resampling.LANCZOS)), p); out.append((p, 64, 64))
+
+    # Notice Crest Icon (96x96)
+    c = Image.new("RGBA", (192, 192), (0, 0, 0, 0))
+    draw_glow_disc(c, 96, 96, 82, C["brass_mid"], C["obsidian"], alpha=165)
+    d = ImageDraw.Draw(c, "RGBA")
+    draw_smooth_poly(c, [(42, 32), (150, 32), (160, 154), (96, 174), (32, 154)], C["stone_dark"], C["stone_mid"], C["obsidian"], outline=C["brass_hi"], width=5)
+    draw_smooth_poly(c, [(56, 46), (136, 46), (144, 142), (96, 158), (48, 142)], (22, 24, 34), C["stone_dark"], C["obsidian"], outline=C["brass_mid"], width=3)
+    d.ellipse([76, 62, 116, 102], outline=rgba(C["gold_glow"]), width=4)
+    d.line([(96, 52), (96, 134)], fill=rgba(C["gold_glow"]), width=5)
+    d.line([(68, 82), (124, 82)], fill=rgba(C["brass_hi"]), width=4)
+    d.ellipse([88, 74, 104, 90], fill=rgba(C["cyan_hi"]), outline=rgba(C["ivory_hi"]), width=2)
+    p = UI_DIR / "icon_notice.png"
+    save_png(apply_painterly_finish(c.resize((96, 96), Image.Resampling.LANCZOS), seed=901), p)
+    out.append((p, 96, 96))
+
+    # 10 Bespoke Rite Icons (96x96)
+    rites_dir = UI_DIR / "rites"
+    rites_dir.mkdir(parents=True, exist_ok=True)
+    rite_ids = (
+        "rite_bell_pulse",
+        "rite_golden_mend",
+        "rite_starlight_lance",
+        "rite_veil_shatter",
+        "rite_iron_vow",
+        "rite_veil_step",
+        "rite_cistern_ward",
+        "rite_prism_volley",
+        "rite_sunburst_cleave",
+        "rite_abyssal_choir",
+    )
+    for ridx, rid in enumerate(rite_ids):
+        c = Image.new("RGBA", (192, 192), (0, 0, 0, 0))
+        d = ImageDraw.Draw(c, "RGBA")
+        # Medallion gothic backing
+        draw_smooth_poly(c, [(96, 12), (166, 46), (178, 124), (132, 178), (60, 178), (14, 124), (26, 46)], (18, 19, 26), (34, 38, 48), C["obsidian"], outline=C["brass_mid"], width=4)
+        if rid == "rite_bell_pulse":
+            draw_glow_disc(c, 96, 96, 72, C["gold_glow"], C["amber_deep"], alpha=165)
+            for rad_r in (46, 62, 76):
+                d.ellipse([96 - rad_r, 96 - rad_r, 96 + rad_r, 96 + rad_r], outline=rgba(C["cyan_hi"] if rad_r == 76 else C["gold_glow"], 190), width=3)
+            draw_smooth_poly(c, [(80, 48), (112, 48), (128, 118), (64, 118)], C["brass_mid"], C["gold_glow"], C["brass_dark"], outline=C["ivory_hi"], width=3)
+            d.ellipse([88, 118, 104, 134], fill=rgba(C["cyan_hi"]))
+        elif rid == "rite_golden_mend":
+            draw_glow_disc(c, 96, 96, 76, C["gold_glow"], C["amber_deep"], alpha=195)
+            draw_smooth_poly(c, [(64, 58), (128, 58), (112, 104), (80, 104)], C["brass_hi"], C["ivory_hi"], C["brass_dark"], outline=C["obsidian"], width=3)
+            d.rectangle([90, 104, 102, 136], fill=rgba(C["brass_mid"]), outline=rgba(C["obsidian"]), width=2)
+            draw_smooth_poly(c, [(68, 136), (124, 136), (132, 150), (60, 150)], C["brass_hi"], C["gold_glow"], C["brass_dark"])
+            d.line([(96, 26), (96, 72)], fill=rgba(C["ivory_hi"]), width=5)
+            d.line([(74, 48), (118, 48)], fill=rgba(C["ivory_hi"]), width=5)
+        elif rid == "rite_starlight_lance":
+            draw_glow_disc(c, 96, 96, 72, C["cyan_hi"], C["indigo_dark"], alpha=175)
+            d.ellipse([48, 48, 144, 144], outline=rgba(C["brass_hi"]), width=4)
+            draw_smooth_poly(c, [(32, 156), (138, 46), (160, 32), (146, 54)], C["cyan_hi"], C["ivory_hi"], C["cyan_mid"], outline=C["ivory_hi"], width=2)
+            d.ellipse([84, 84, 108, 108], outline=rgba(C["gold_glow"]), width=3)
+        elif rid == "rite_veil_shatter":
+            draw_glow_disc(c, 96, 96, 76, C["cyan_mid"], C["crimson_deep"], alpha=185)
+            draw_smooth_poly(c, [(52, 40), (92, 54), (78, 128), (38, 106)], C["brass_hi"], C["gold_glow"], C["brass_dark"], outline=C["cyan_hi"], width=3)
+            draw_smooth_poly(c, [(106, 36), (154, 62), (142, 136), (102, 114)], C["steel_hi"], C["cyan_hi"], C["cyan_deep"], outline=C["ivory_hi"], width=3)
+            d.line([(96, 26), (86, 86), (108, 102), (92, 162)], fill=rgba(C["cyan_hi"]), width=5)
+        elif rid == "rite_iron_vow":
+            draw_glow_disc(c, 96, 110, 68, C["amber_hi"], C["iron_dark"], alpha=165)
+            draw_smooth_poly(c, [(38, 136), (154, 136), (142, 158), (50, 158)], C["stone_mid"], C["stone_light"], C["stone_dark"], outline=C["obsidian"], width=3)
+            draw_smooth_poly(c, [(88, 46), (104, 46), (102, 140), (90, 140)], C["steel_hi"], C["ivory_hi"], C["steel_dark"], outline=C["obsidian"], width=3)
+            d.line([(66, 62), (126, 62)], fill=rgba(C["brass_hi"]), width=8)
+            d.line([(96, 28), (96, 56)], fill=rgba(C["leather_mid"]), width=8)
+        elif rid == "rite_veil_step":
+            draw_glow_disc(c, 96, 96, 70, C["violet_hi"], C["cyan_deep"], alpha=180)
+            draw_slash_arc(c, 96, 96, 64, 52, -135, 35, C["cyan_hi"], C["violet_hi"], thickness=14, alpha=235)
+            draw_smooth_poly(c, [(50, 136), (92, 54), (134, 128), (96, 114)], C["violet_dark"], C["violet_hi"], C["obsidian"], outline=C["cyan_hi"], width=3)
+        elif rid == "rite_cistern_ward":
+            draw_glow_disc(c, 96, 96, 72, C["rad_glow"], C["cyan_deep"], alpha=170)
+            draw_smooth_poly(c, [(48, 38), (144, 38), (138, 108), (96, 158), (54, 108)], C["steel_mid"], C["steel_hi"], C["iron_dark"], outline=C["brass_hi"], width=5)
+            d.ellipse([72, 66, 120, 114], outline=rgba(C["rad_glow"]), width=4)
+            d.line([(96, 54), (96, 130)], fill=rgba(C["brass_hi"]), width=4)
+        elif rid == "rite_prism_volley":
+            draw_glow_disc(c, 96, 96, 72, C["cyan_hi"], C["indigo_mid"], alpha=185)
+            draw_smooth_poly(c, [(42, 122), (76, 58), (110, 122)], C["brass_hi"], C["ivory_hi"], C["brass_dark"], outline=C["cyan_hi"], width=3)
+            for ty in (44, 88, 134):
+                d.line([(82, 92), (160, ty)], fill=rgba(C["cyan_hi"]), width=6)
+                d.line([(86, 92), (156, ty)], fill=rgba(C["ivory_hi"]), width=2)
+        elif rid == "rite_sunburst_cleave":
+            draw_glow_disc(c, 96, 96, 78, C["gold_glow"], C["crimson_mid"], alpha=205)
+            draw_slash_arc(c, 96, 98, 68, 60, -165, 25, C["gold_glow"], C["crimson_hi"], thickness=18, alpha=245)
+            for k in range(7):
+                ang = math.radians(-140 + k * 42)
+                d.line([(96 + math.cos(ang) * 26, 96 + math.sin(ang) * 26), (96 + math.cos(ang) * 70, 96 + math.sin(ang) * 70)], fill=rgba(C["ivory_hi"]), width=4)
+        elif rid == "rite_abyssal_choir":
+            draw_glow_disc(c, 96, 96, 76, C["crimson_hi"], C["violet_dark"], alpha=190)
+            draw_smooth_poly(c, [(70, 140), (122, 140), (134, 68), (58, 68)], C["crimson_deep"], C["crimson_mid"], C["obsidian"], outline=C["brass_hi"], width=3)
+            for rad_r in (48, 68):
+                d.arc([96 - rad_r, 96 - rad_r, 96 + rad_r, 96 + rad_r], 18, 162, fill=rgba(C["crimson_hi"]), width=5)
+                d.arc([96 - rad_r, 96 - rad_r, 96 + rad_r, 96 + rad_r], 198, 342, fill=rgba(C["violet_hi"]), width=4)
+
+        # Ornate outer brass corners
+        d.rounded_rectangle([14, 14, 178, 178], radius=24, outline=rgba(C["brass_mid"], 210), width=4)
+        p_rite = rites_dir / f"{rid}.png"
+        save_png(apply_painterly_finish(c.resize((96, 96), Image.Resampling.LANCZOS), seed=1200 + ridx), p_rite)
+        out.append((p_rite, 96, 96))
 
     return out
 

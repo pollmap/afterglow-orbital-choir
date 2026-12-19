@@ -8,12 +8,45 @@ import { CombatLabScene } from './scenes/CombatLabScene';
 
 const debugPhysics = new URLSearchParams(window.location.search).get('hitboxes') === '1';
 
+function getViewportDimensions(): { viewportW: number; viewportH: number } {
+  const rawW = window.visualViewport?.width ?? window.innerWidth;
+  const rawH = window.visualViewport?.height ?? window.innerHeight;
+  return {
+    viewportW: Math.max(1, Math.round(rawW || 1280)),
+    viewportH: Math.max(1, Math.round(rawH || 720)),
+  };
+}
+
+function computeResponsiveGameSize(
+  viewportW: number,
+  viewportH: number,
+): { width: number; height: number } {
+  if (viewportW >= viewportH) {
+    return { width: 1280, height: 720 };
+  }
+  const logicalW = 720;
+  const logicalH = Math.min(
+    1560,
+    Math.max(960, Math.round(720 * (viewportH / Math.max(1, viewportW)))),
+  );
+  return { width: logicalW, height: logicalH };
+}
+
+const initialViewport = getViewportDimensions();
+const initialGameSize = computeResponsiveGameSize(
+  initialViewport.viewportW,
+  initialViewport.viewportH,
+);
+
 const config: Phaser.Types.Core.GameConfig = {
   type: Phaser.AUTO,
   parent: 'game',
-  width: 1280,
-  height: 720,
+  width: initialGameSize.width,
+  height: initialGameSize.height,
   backgroundColor: '#0d0c11',
+  input: {
+    activePointers: 4,
+  },
   scale: {
     mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH,
@@ -39,14 +72,22 @@ const game = new Phaser.Game(config);
 
 let gameDestroyed = false;
 let scaleRefreshQueued = false;
+const applyResponsiveScale = (): void => {
+  if (gameDestroyed) return;
+  const { viewportW, viewportH } = getViewportDimensions();
+  const nextSize = computeResponsiveGameSize(viewportW, viewportH);
+  if (game.scale.width !== nextSize.width || game.scale.height !== nextSize.height) {
+    game.scale.setGameSize(nextSize.width, nextSize.height);
+  }
+  game.scale.refresh();
+};
+
 const scheduleScaleRefresh = (): void => {
   if (scaleRefreshQueued || gameDestroyed) return;
   scaleRefreshQueued = true;
   requestAnimationFrame(() => {
     scaleRefreshQueued = false;
-    if (!gameDestroyed) {
-      game.scale.refresh();
-    }
+    applyResponsiveScale();
   });
 };
 
