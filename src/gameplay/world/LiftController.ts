@@ -46,9 +46,9 @@ const STOP_ORDER: readonly LiftStopId[] = ['top', 'mid', 'bottom'];
 /**
  * Manages the 2-stop vertical Gothic freight elevator in `L08_SHORTCUT_LIFT` (`1280x1920`).
  *
- * Uses a Phaser 4.3 kinematic immovable Arcade Physics platform (`setDirectControl(true)`)
- * paired with smooth vertical rider seating so ascending and descending 1408px feels
- * rock-solid with zero bounce or tunnel-through.
+ * Uses a Phaser 4.3 immovable Arcade Physics deck synchronized directly with
+ * exact deck-surface rider seating (zeroing residual gravity/velocity while seated)
+ * so both upward and downward 1408px rides stay rock-solid with zero tunneling or jitter.
  */
 export class LiftController {
   private readonly scene: Phaser.Scene;
@@ -86,24 +86,29 @@ export class LiftController {
     this.targetStop = startStop;
     this.cageTopY = spec.stops[startStop].y;
 
-    // Create Phaser 4 Arcade Physics dynamic immovable kinematic deck
+    // Create Phaser 4 Arcade Physics immovable deck synced explicitly to cageTopY.
+    // `moves = false` prevents Body.postUpdate() from double-applying dy onto deckZone.
+    const colliderHeight = Math.max(28, spec.cageHeight);
     this.deckZone = scene.add.zone(
       spec.centerX,
-      this.cageTopY + spec.cageHeight * 0.5,
+      this.cageTopY + colliderHeight * 0.5,
       spec.cageWidth,
-      spec.cageHeight,
+      colliderHeight,
     );
     scene.physics.add.existing(this.deckZone, false);
     this.deckBody = this.deckZone.body as Phaser.Physics.Arcade.Body;
     this.deckBody.setImmovable(true);
     this.deckBody.setAllowGravity(false);
-    this.deckBody.setDirectControl(true);
+    this.deckBody.setDirectControl(false);
+    this.deckBody.moves = false;
+    this.deckBody.setVelocity(0, 0);
     this.deckBody.setFriction(1, 0);
     // One-way top deck so the player can never get crushed or snagged on edges
     this.deckBody.checkCollision.down = false;
     this.deckBody.checkCollision.left = false;
     this.deckBody.checkCollision.right = false;
     this.deckBody.checkCollision.up = true;
+    this.syncDeckBodyPosition();
 
     this.shaftUiGraphics = scene.add.graphics().setDepth(3);
     this.cageGraphics = scene.add.graphics().setDepth(6);
@@ -282,12 +287,13 @@ export class LiftController {
     }
 
     const dt = Math.min(0.05, Math.max(0, deltaMs / 1000));
-    const onCage = playerBody ? this.isPlayerOnCage(playerBody) : false;
-    this.lastPlayerOnCage = onCage;
+    const wasOnCage = playerBody ? this.isPlayerOnCage(playerBody) : false;
+    const riderJumping = Boolean(playerBody && playerBody.velocity.y < -15);
+    this.lastPlayerOnCage = wasOnCage;
 
     // 1. Handle Player Controls (on-board stop selector OR landing call button)
     if (playerBody) {
-      if (onCage && !this.isMoving) {
+      if (wasOnCage && !this.isMoving) {
         if (input.upJustPressed) {
           this.stepStop(-1);
         } else if (input.downJustPressed) {
@@ -313,8 +319,9 @@ export class LiftController {
       }
     }
 
-    // 2. Smooth constant-speed kinematic vertical step + seamless rider carry
+    // 2. Smooth constant-speed kinematic vertical step + exact surface rider seating
     const prevTopY = this.cageTopY;
+    let justArrived = false;
     if (this.isMoving) {
       const destY = this.spec.stops[this.targetStop].y;
       const diff = destY - this.cageTopY;
@@ -324,6 +331,7 @@ export class LiftController {
         this.cageTopY = destY;
         this.currentStop = this.targetStop;
         this.isMoving = false;
+        justArrived = true;
 
         if (this.startedRideFromTop || this.currentStop === 'mid' || this.currentStop === 'bottom') {
           this.emitUnlockIfNeeded();
@@ -336,19 +344,16 @@ export class LiftController {
     }
 
     const deltaY = this.cageTopY - prevTopY;
-    this.deckZone.setPosition(this.spec.centerX, this.cageTopY + this.spec.cageHeight * 0.5);
+    this.syncDeckBodyPosition();
 
-    // Explicitly carry standing rider vertically so downward rides stay glued without jitter
-    if (playerBody && onCage && deltaY !== 0 && playerBody.velocity.y >= -15) {
-      const riderObj = playerBody.gameObject as unknown as { y?: number } | null;
-      if (riderObj && typeof riderObj.y === 'number') {
-        riderObj.y += deltaY;
-      }
-      playerBody.y += deltaY;
-      if (deltaY > 0 && playerBody.velocity.y < 0) {
-        playerBody.velocity.y = 0;
-      }
+    // Seat the standing rider directly onto the exact deck top surface and zero downward velocity
+    // whenever the lift moves (up OR down) or settles at a stop, preventing gravity accumulation
+    // and one-way floor tunneling while still allowing the rider to jump off freely (`vy < -15`).
+    if (playerBody && wasOnCage && !riderJumping && (deltaY !== 0 || justArrived)) {
+      this.seatRiderOnDeck(playerBody);
     }
+
+    this.lastPlayerOnCage = playerBody ? this.isPlayerOnCage(playerBody) : false;
 
     const timeSec = timeMs * 0.001;
     this.renderShaftIndicators(timeSec);
@@ -362,6 +367,32 @@ export class LiftController {
       playerOnCage: this.lastPlayerOnCage,
       promptTextKo: playerBody ? this.getPromptText(playerBody) : null,
     };
+  }
+
+  private syncDeckBodyPosition(): void {
+    const bodyHeight = this.deckBody.height;
+    this.deckZone.setPosition(this.spec.centerX, this.cageTopY + bodyHeight * 0.5);
+    this.deckBody.updateFromGameObject();
+    this.deckBody.prev.set(this.deckBody.position.x, this.deckBody.position.y);
+    this.deckBody.prevFrame.set(this.deckBody.position.x, this.deckBody.position.y);
+    this.deckBody.velocity.set(0, 0);
+    this.deckBody.updateCenter();
+  }
+
+  private seatRiderOnDeck(playerBody: Phaser.Physics.Arcade.Body): void {
+    const targetTopY = this.cageTopY - playerBody.height;
+    playerBody.position.y = targetTopY;
+    playerBody.prev.y = targetTopY;
+    // Sync prevFrame.y so Phaser Body.postUpdate() computes dy = 0 instead of double-adding dy onto gameObject.y!
+    playerBody.prevFrame.y = targetTopY;
+    playerBody.velocity.y = 0;
+    playerBody.blocked.down = true;
+    playerBody.updateCenter();
+    const riderObj = playerBody.gameObject as unknown as { y?: number; originY?: number } | null;
+    if (riderObj && typeof riderObj.y === 'number') {
+      const originY = typeof riderObj.originY === 'number' ? riderObj.originY : 0.5;
+      riderObj.y = targetTopY + playerBody.height * originY - playerBody.offset.y;
+    }
   }
 
   private emitUnlockIfNeeded(): void {
