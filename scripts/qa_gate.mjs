@@ -5,7 +5,7 @@
  *  1) UTF-8 without BOM across root configs/scripts and src/, tests/, docs/, prompts/, .agents/, public/maps/
  *  2) Pure domain boundary: NO Phaser / Three / DOM / browser globals inside src/domain/
  *  3) Phaser 4.3 hygiene: NO deprecated Phaser 3 APIs inside src/scenes/ or src/gameplay/
- *  4) JSON data integrity across src/data/ JSON contracts (expects >=7 files with schemaVersion)
+ *  4) JSON data integrity across src/data/ JSON contracts (expects >=9 files with schemaVersion "4.0", full tier0-tier3 diagnostic entries, vs-dialogues & vs-quests)
  *  5) Antigravity .agents/ roster + YAML frontmatter validation (rules, agents, skills)
  *  6) V4.0 canon art presence + genuine PNG magic bytes (89 50 4E 47 0D 0A 1A 0A)
  *  7) TypeScript strict check + Vitest unit suite (fails if node_modules missing unless --offline)
@@ -140,23 +140,77 @@ runSection('Phaser 4.3 API hygiene check passed', () => {
   return `Phaser 4.3 API hygiene passed (${phaserFiles.length} scene/gameplay files)`;
 });
 
-// 4. JSON data parse & schemaVersion check
+// 4. JSON data parse, schemaVersion "4.0", Astrolabe tier0-tier3 & narrative contracts check
 runSection('JSON data contracts passed', () => {
   const jsonFiles = walk(path.join(ROOT, 'src/data')).filter((f) => f.endsWith('.json'));
-  if (jsonFiles.length < 7) {
-    fail(`Expected at least 7 data JSON files in src/data, found ${jsonFiles.length}`);
+  if (jsonFiles.length < 9) {
+    fail(`Expected at least 9 data JSON files in src/data, found ${jsonFiles.length}`);
   }
   for (const jf of jsonFiles) {
     try {
       const parsed = JSON.parse(fs.readFileSync(jf, 'utf8'));
-      if (!parsed.schemaVersion) {
-        fail(`Missing schemaVersion in ${path.relative(ROOT, jf)}`);
+      if (parsed.schemaVersion !== '4.0') {
+        fail(`Expected schemaVersion "4.0" in ${path.relative(ROOT, jf)}, found ${JSON.stringify(parsed.schemaVersion)}`);
       }
     } catch (err) {
       fail(`Invalid JSON in ${path.relative(ROOT, jf)}: ${err.message}`);
     }
   }
-  return `Validated ${jsonFiles.length} JSON data contracts in src/data`;
+
+  // Verify Astrolabe diagnostic tiers have tier0, tier1, tier2, and tier3 on every entry
+  const tiersPath = path.join(ROOT, 'src/data/lore/astrolabe-diagnostic-tiers.json');
+  if (!fs.existsSync(tiersPath)) {
+    fail('Missing src/data/lore/astrolabe-diagnostic-tiers.json');
+  } else {
+    try {
+      const tiersData = JSON.parse(fs.readFileSync(tiersPath, 'utf8'));
+      if (!Array.isArray(tiersData.entries) || tiersData.entries.length === 0) {
+        fail('astrolabe-diagnostic-tiers.json must contain a non-empty entries array');
+      } else {
+        for (const entry of tiersData.entries) {
+          for (const tk of ['tier0', 'tier1', 'tier2', 'tier3']) {
+            const tierObj = entry?.[tk];
+            if (!tierObj || typeof tierObj.title !== 'string' || !tierObj.title.trim() || typeof tierObj.desc !== 'string' || !tierObj.desc.trim()) {
+              fail(`astrolabe-diagnostic-tiers.json entry "${entry?.id ?? 'unknown'}" missing valid ${tk} (title/desc)`);
+            }
+          }
+        }
+      }
+    } catch (err) {
+      fail(`Failed validating astrolabe-diagnostic-tiers.json: ${err.message}`);
+    }
+  }
+
+  // Verify V4 narrative contracts exist and parse cleanly
+  const dialoguesPath = path.join(ROOT, 'src/data/dialogue/vs-dialogues.json');
+  if (!fs.existsSync(dialoguesPath)) {
+    fail('Missing src/data/dialogue/vs-dialogues.json');
+  } else {
+    try {
+      const d = JSON.parse(fs.readFileSync(dialoguesPath, 'utf8'));
+      if (!Array.isArray(d.npcs) || d.npcs.length === 0 || !d.l07AltarChoice) {
+        fail('src/data/dialogue/vs-dialogues.json missing required npcs or l07AltarChoice');
+      }
+    } catch (err) {
+      fail(`Invalid src/data/dialogue/vs-dialogues.json: ${err.message}`);
+    }
+  }
+
+  const questsPath = path.join(ROOT, 'src/data/quests/vs-quests.json');
+  if (!fs.existsSync(questsPath)) {
+    fail('Missing src/data/quests/vs-quests.json');
+  } else {
+    try {
+      const q = JSON.parse(fs.readFileSync(questsPath, 'utf8'));
+      if (!Array.isArray(q.quests) || q.quests.length === 0 || !Array.isArray(q.diegeticTierProgression)) {
+        fail('src/data/quests/vs-quests.json missing required quests or diegeticTierProgression');
+      }
+    } catch (err) {
+      fail(`Invalid src/data/quests/vs-quests.json: ${err.message}`);
+    }
+  }
+
+  return `Validated ${jsonFiles.length} JSON data contracts (schemaVersion 4.0, tier0-tier3, vs-dialogues, vs-quests)`;
 });
 
 // 5. Antigravity .agents/ roster & YAML frontmatter validation

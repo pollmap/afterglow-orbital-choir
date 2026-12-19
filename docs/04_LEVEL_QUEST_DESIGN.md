@@ -1,153 +1,87 @@
-# 04 — Level & Quest Design
+# 04 — Level & Quest Design (V4.0 Gilded Enclosure Canon)
 
 ## 1. 월드 구조
 
-**구조:** 중심 거점 + 지역별 연결 구역 + 지역 안의 방 네트워크.
+**구조:** 중앙 수직 허브(**종루 마을 `H01`**) + 5개 상호연결 고딕 구역 + 방 단위 Tiled JSON 네트워크(`src/data/world/world-graph.json`).
 
-거대한 오픈월드가 아니라, 서로 연결되는 2D 구역을 촘촘하게 설계한다. 각 지역은 랜드마크, 주요 경로, 선택 경로, 보스 접근, 지름길 회귀를 포함한다.
+거대한 오픈월드가 아니라, 다크 소울 1처럼 수직으로 포개진 6개 구역(총 17개 방, 5개 순환 루프, 3개 선택형 소형 던전, 4개 비상 릴레이 앵커)을 촘촘하게 설계한다.
 
-## 2. 첫 지역 그래프
+## 2. Vertical Slice 구역 그래프 (10개 활성 방 + 봉인 시야선)
 
 ```text
-[Bellwether Gate]
-       |
-[Low Ring / Outer Road] ---- [Optional Service Tunnel]
-       |
-[Surveyor Alcove]
-       |
-[Grounding Station]
-       |
-[Relay Yard] ---- [Locked Magline Route]
-       |
-[WARDEN-04 Arena]
-       |
-[Relay Control Room]
-       |
-[Shortcut Lift]
-       |
-[Grounding Station]
+                       [A04 잿빛 고원 고가교] (Post-VS 사다리 지름길)
+                                | (locked)
+[L08 화물 승강 수직갱] ==(2정거장)== [H01 종루 마을 (고도 0)] ===(sealed)===> [F01 수몰 지하당]
+   |           |                        |
+   |           |                 [L01 성벽 관문]
+   |           |                        |
+   |           |                 [L02 외곽 성벽로] ---- [S01 성벽 하부 배수로 (선택)]
+   |           |                        |
+   |           |                 [L03 돌눈 회랑] ---- (sealed) [S03 수몰된 순례길]
+   |           |                        |
+   |      (중간 정거장)          [L04 접지 제단 (휴식/회로)] ---- (sealed) [S02 침수된 지하 경당]
+   |                                    |
+   |                             [L05 성문 앞 안뜰 (비상 릴레이 앵커)]
+   |                                    |
+   |                             [B01 대성문 안뜰 — 아우리엘]
+   |                                    | (flag_auriel_defeated)
+   +-----------------------------[L07 성문 내실 제단] ---(relay_spool)---> [G01 유리 수도원]
 ```
 
-## 3. 방 역할
+- **진행 무결성 규칙:** `B01 → L07`은 `flag_auriel_defeated`로 잠기고, `L07 ↔ G01` 양방향은 `relay_spool`(아우리엘 보상)로 잠겨 아우리엘을 우회해 `L07`/`L08`에 도달하는 시퀀스 브레이크를 원천 차단한다(`WorldGraphValidator.ts` 자동 검증).
 
-- **Traversal Room:** 점프 거리·낙하·이동 장치를 가르친다.
-- **Combat Room:** 한 가지 적 조합을 학습시킨다.
-- **Pressure Room:** 좁은 공간에서 원거리와 근접 위협을 조합한다.
-- **Observation Room:** 랜드마크와 환경 단서를 보여준다.
-- **Puzzle Room:** 전력·신호·수압 중 하나의 규칙을 가르친다.
-- **Boss Arena:** 보스의 패턴과 약점이 공간 구조와 연결된다.
-- **Shortcut Room:** 기존 경로로 돌아가는 보상을 준다.
+## 3. 공간·플랫포밍 수치 계약 (`world-graph.json`)
 
-한 방에서 새로운 적·환경 위험·이동 능력·퍼즐 규칙을 동시에 가르치지 않는다. 새로운 규칙 하나를 보여주고, 다음 방에서 응용하게 한다.
+- **타일 규격:** `32×32px` Orthogonal Tiled JSON (`public/maps/<ROOM>.json`), 타일셋 `gothic_stone_32.png` + 노멀맵 `gothic_stone_32_n.png`.
+- **점프·물리 규격:** 중력 `1250 px/s²`, 점프 초속 `-600 px/s` → **최대 점프 고도 `144px`(4.5타일)**, 최대 수평 점프 `240px`(7.5타일), 코요테 타임 `6f`, 점프 버퍼 `8f`. 모든 필수 단차는 `≤ 112px`(3.5타일)로 설계한다.
+- **승강 수직갱(`L08`):** 단일 고층 수직 방(`1280×1920px`)으로 구성해 상단(`L07`) → 중단(`L04`) → 하단(`H01`)을 승강기 케이지로 직접 내려다보며 이동하는 1차 제사장 엘리베이터 감동을 구현한다.
 
-## 4. 레벨 디자인 원칙
+## 4. 방 역할 원칙
 
-1. 랜드마크를 먼저 보여주고 나중에 도달하게 한다.
-2. 지름길은 실제 이동 시간을 줄이거나 두 구역을 연결한다.
-3. 되돌아가기는 새 능력·새 월드 상태·새 NPC 반응이 있을 때만 시킨다.
-4. 비밀 통로는 무기·룬·이동 모듈·기록·지역 변화 등 의미 있는 보상을 준다.
-5. 보스 아레나는 지역 기능을 반영한다. WARDEN은 중계 시설을, DRAINER는 수위 제어를, VIGIL은 궤도 잔해 관측을 전투 규칙에 활용한다.
-6. 플레이어가 길을 잃었을 때 화면 속 랜드마크와 방 연결로 스스로 복구할 수 있어야 한다.
+- **Hub (`H01`):** 랜드마크 3종 시야선(백탑 치천사, 바닥 수몰당 불빛, 좌측 잠긴 리프트), NPC 2명(마르쿠스·리나), 접지 제단.
+- **Traversal (`L01`):** 조작·점프·분위기 학습, 위협 없음.
+- **Observation (`L02`):** 원거리 돌눈 감시자 예고 학습 + 바닥 철창 아래 `S01` 선택 던전 암시.
+- **Optional Dungeon (`S01`):** 호기심 보상 — 수문 기사 1체, 카시안 조우, `금지된 모래 석판`(Tier 1 단서) + `황동 축전구` 획득.
+- **Combat (`L03`):** 원거리+근접 조합 전투, `금사 도선` 획득.
+- **Checkpoint (`L04`):** 접지 제단 휴식·저장·성좌의 회로 편집·마르쿠스 순례 대화 + `L08` 중간 정거장 잠긴 문 시야 노출.
+- **Pressure (`L05`):** 보스 앞 안뜰 조합전, `공명 구리 고리` 획득, **비상 릴레이 앵커** 배치(보스 재도전 단축).
+- **Boss Arena (`B01`):** 2페이즈 **성문의 수호천사, 아우리엘 (`WARDEN-04`)** — 최초 위상 파쇄 시 Tier 2 자동 해금.
+- **Narrative Choice (`L07`):** 사흘 전 명령 패킷 복호화 + 봉인/복원 분기 선택 → Tier 3 해금 + `Sky Alert` 및 세력 우호도 반영.
+- **Shortcut (`L08`):** 2정거장 화물 승강기로 `L04`와 `H01` 잠긴 리프트 개방.
 
-## 5. 지역 설계
+## 5. 6대 구역 설계 (전체 캐논)
 
-### A. 낮은 고리(The Low Ring)
-- 과거 용도: 도시 순환도로·철도 서비스 통로.
-- 시각: 차선·교통 카메라·깨진 승강장·나트륨등·덩굴.
-- 플레이: 기본 전투, 시야, 첫 지름길, 첫 신호 장치.
-- 적: Surveyor, Custodian.
-- 보스: WARDEN-04.
+1. **종루 마을 (`BELLWETHER` · 고도 0):** 회색 수도회와 유리 세공 길드 지하 공방이 공존하는 순례자 거점.
+2. **외곽 성벽로 (`OUTER_CAUSEWAY` · 고도 0~+2):** 대성당 외벽 회랑, 부서진 석조 아치, 돌눈 성상과 성당 수문 기사가 순찰하는 Vertical Slice 주 무대. 보스: **성문의 수호천사, 아우리엘 (`WARDEN-04`)**.
+3. **수몰 지하당 (`SUNKEN_CISTERN` · 고도 -2):** 납갑 순례단이 ‘연옥의 경계석’을 지키며 봉인한 침수 지하 수도당. 보스: **지하당의 세례자 (`DRAINER-02`)**.
+4. **유리 수도원 (`GLASS_CLOISTER` · 고도 +1):** 깨진 스테인드글라스 온실 회랑과 약초사들의 숲. 보스: **유리 성당의 성녀 (`ORCHARD-PRIME`)**.
+5. **잿빛 고원 (`ASH_MERIDIAN` · 고도 +3):** 석조 고가교와 천문 관측 첨탑이 솟은 고지대. 보스: **고원의 심판관 (`VIGIL-NEXUS`)**.
+6. **백탑의 성채 (`WHITE_SPIRE` · 고도 +4):** 성좌 대교구 본산과 천개 의회 상층 성채, 구름 위 황금 치천사의 투영 중심. 최종 보스: **천궁의 황금 목자 (`CROWN & CANTICLE`)**.
 
-### B. 잠긴 중계구(Flooded Relay)
-- 과거 용도: 통신 다운링크와 배수 제어.
-- 시각: 케이블 트렌치·펌프실·수면 반사·경고 표식.
-- 플레이: 전기 위험, 수위 변화, 이동 플랫폼.
-- 후속 보스: DRAINER.
+## 6. Vertical Slice 퀘스트 계약 (`src/data/quests/vs-quests.json` & `src/data/dialogue/vs-dialogues.json`)
 
-### C. 유리 과수원(Glass Orchard)
-- 과거 용도: 온실·종자 보관·환경 센서.
-- 시각: 깨진 유리 지붕·관개선·희미한 식물·센서 폴.
-- 플레이: 생태 퍼즐, 중립 기계와 적대 기계의 차이.
-- 선택: 정착지 물 공급과 온실 보존 사이의 배분.
+### 메인 퀘스트 — `q_bell_that_answered` (종이 응답한 밤)
+1. `H01`에서 **종지기 수도사 마르쿠스**와 대화해 동쪽 성벽로의 경보 종 울림을 조사한다.
+2. `L01~L03`을 돌파해 `L04` 접지 제단에 불을 밝힌다.
+3. `L05` 비상 릴레이 앵커를 지나 `B01`에서 **아우리엘**을 격파한다(최초 위상 파쇄 시 **Tier 2 자동 해금**).
+4. `L07` 성문 내실 제단에서 사흘 전 명령을 복호화하고 분기 선택(**Tier 3 해금** + `flag_z1_lift_unlocked`):
+   - **제단 봉인 (`seal`):** `SkyAlert` `grace` 유지(`heat -15`), `회색 수도회 +20 / 성좌 대교구 +15 / 유리 세공 길드 -5 / 파문 기사단 -15`.
+   - **중계 복원 (`restore`):** `SkyAlert` `gaze` 격화(`heat +45`, 폭우·물웅덩이 감전), `유리 세공 길드 +20 / 파문 기사단 +20 / 회색 수도회 -10 / 성좌 대교구 -20`.
+5. `L08` 2정거장 화물 승강기로 `L04`와 `H01` 종루 마을에 귀환해 달라진 NPC 반응과 하늘 날씨를 확인한다.
 
-### D. 잿빛 자오선(Ash Meridian)
-- 과거 용도: 위성 추적·통신 관측소·태양광 시설.
-- 시각: 안테나 들판·부서진 태양광 패널·넓은 하늘.
-- 플레이: 원거리 적, 신호 추적, 야외 이동.
-- 보스: VIGIL Ground Interface.
+### 선택 퀘스트 — `q_forbidden_tablet` (갈아 만든 유리 너머)
+1. `L02` 바닥 철창 아래 `S01 성벽 하부 배수로`에서 **파문 기사단 카시안**과 조우하고 **금지된 모래 석판(`flag_s01_tablet_found`)** + `황동 축전구`를 회수한다.
+2. `H01` 지하 공방의 **수석 렌즈공 리나**에게 석판을 전달하면 **황동 성좌의 진단 Lv.1(`flag_tier1_lens_unlocked`)**이 해금된다.
 
-### E. 관좌 하강국(Crown Downlink)
-- 과거 용도: 정책 중재와 데이터 라우팅 시설.
-- 시각: 서버 통로·대형 추적 안테나·케이블 브리지·비상등.
-- 플레이: 기존 적 유형 조합, 환경 상태 전환, 최종 의사결정.
-- 최종전: CROWN Interface.
+## 7. Tiled 오브젝트 레이어 규약
 
-## 6. 첫 퀘스트 — 종이 응답한 밤
-
-목표:
-1. 종울터 신호지기와 대화한다.
-2. 경보 종과 승강장 아래의 신호 흔적을 조사한다.
-3. 낮은 고리에서 Surveyor를 관찰하거나 처치한다.
-4. MORA의 유지보수 포트를 활성화한다.
-5. WARDEN-04를 격파한다.
-6. 중계 제어실에서 최근 명령 패킷을 확인한다.
-7. 마을로 돌아와 주민에게 사실을 설명한다.
-
-선택:
-- 지역 신호 복구: 향후 메시지·경로가 열리지만 인근 기계 순찰이 강화된다.
-- 신호 격리: 당장 순찰은 줄지만 특정 기록과 경로가 잠긴다.
-
-보상: Relay Spool, 첫 MORA 진단 기록, 접지소 지름길.
-
-## 7. 사이드 퀘스트 — 비가 오지 않는 정원
-
-초록 협약의 물지기는 정착지 정원에 물을 공급하려 한다. 오래된 관개 컨트롤러는 보존 온실에 유량을 몰아준다.
-
-플레이어는 수로 지도를 복구하고 유지보수 통로를 통과해 컨트롤러에 도달한다. 온실이 단지 장식이 아니라 종자·곤충·식물 복원에 실제 역할을 한다는 사실을 발견한다.
-
-선택:
-- 정착지 우선: 즉시 농업 수확량이 증가하지만 온실 상태 저하.
-- 균등 배분: 당장 이득은 작지만 온실을 유지. 조절기 부품이 필요.
-- 현상 유지: 생태 경로와 일부 세력 신뢰를 유지하지만 정착지의 식량 압박이 커짐.
-
-결과는 정원 아트, NPC 대사, 이후 아이템/경로 일부에 반영한다. 전체 캠페인을 세 갈래로 나누지 않는다.
-
-## 8. 사이드 퀘스트 — 9번 승강장의 목소리
-
-코일 조합의 회수꾼이 전력 없는 역에서 사람의 목소리를 들었다고 한다. 실제로는 승객을 대피시키려던 자동 방송이 센서 오류로 반복되는 것이다.
-
-선택:
-- 방송 기록 보존: ARCHIVE 조각과 대피 기록 획득.
-- 방송 중지: 스피커 부품 획득, 인근 기계의 오인 호출 제거.
-- 경보 재배선: 마을에 기계 순찰 경고를 제공.
-
-## 9. 방 연결 데이터
-
-Tiled 맵의 Object Layer를 통해 다음 엔티티를 정의한다.
-- `SpawnPoint`: entityId, spawnKind
-- `DoorLink`: doorId, targetRoomId, targetDoorId, lockedByFlag
-- `Checkpoint`: checkpointId
-- `EnemySpawn`: enemyId, variantId
-- `BossTrigger`: bossId, arenaLockId
-- `Interactable`: interactableId, interactionType
-- `CameraBounds`: 지역 카메라 제한
-- `LorePickup`: recordId
-- `Hazard`: hazardId, hazardType
-
-각 맵의 ID와 링크는 `world/room-manifest.json`에 기록한다. 런타임에서 맵 순서나 좌표를 하드코딩하지 않는다.
-
-## 10. 퀘스트 데이터 계약
-
-각 퀘스트는 고유 ID, 전제 플래그, 단계 ID, 목표 유형, 대상 ID, 완료 조건, 보상 ID, 월드 상태 변경, 후속 퀘스트 ID를 가진다. 퀘스트 데이터와 실행 코드를 분리하고, 상태 변경은 하나의 WorldState 서비스에서 처리한다.
-
-## 11. Vertical Slice 방별 체크리스트
-
-- Gate: 조작 학습, 시야 랜드마크.
-- Outer Road: 낮은 위협 1회.
-- Surveyor Alcove: 감지·경보 패턴 학습.
-- Optional Tunnel: 기록 또는 무기 재료 보상.
-- Grounding Station: 휴식과 리셋.
-- Relay Yard: 근접+원거리 조합.
-- WARDEN Arena: 패턴 학습과 간섭 사용.
-- Control Room: 세계 상태 선택.
-- Shortcut Lift: 즉각적인 회귀 보상.
+각 Tiled JSON 맵(`public/maps/H01.json` .. `L08.json`)은 `Back`, `Ground`, `Hazards`, `Objects` 레이어를 가지며 `Objects`에 아래 타입을 정의한다.
+- `SpawnPoint` (`doorId`, `isDefault`)
+- `DoorLink` (`doorId`, `targetRoomId`, `targetDoorId`, `lockedByFlag`, `requiredAbility`)
+- `Checkpoint` (`checkpointKind`: `grounding_station | relay_anchor`)
+- `EnemySpawn` (`enemyId`, `patrolRadiusPx`, `isBoss`)
+- `NpcSpawn` (`npcId`)
+- `Pickup` (`itemId`, `flagOnPickup`, `componentId`)
+- `Interactable` (`interactableId`, `kind`: `l07_altar | lift_lever | lore_monolith`)
+- `Hazard` (`hazardKind`: `puddle | rail_lane | radiation_grate`)
+- `LightSource` (`colorHex`, `radiusPx`, `intensity`)

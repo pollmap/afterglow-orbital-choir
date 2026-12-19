@@ -1,131 +1,61 @@
-# 12 — Story & Gameplay Script: First 30 Minutes
+# 12 — Story & Gameplay Script: First 30 Minutes (V4.0 Gilded Enclosure Canon)
 
-## Design purpose
+## Design Purpose
 
-This script converts the premise into playable beats. The first half-hour must teach movement, enemy reading, parry, signal interference, checkpointing, environmental storytelling and the first boss without a long exposition dump.
+본 스크립트는 V4.0 최종 캐논(**90% 중세 고딕 판타지 + 10% 사육사 AI 반전**)을 10개 Vertical Slice 방(`H01`, `L01..L05`, `S01`, `B01`, `L07`, `L08`)의 실제 플레이 비트와 **단계적 진실 해금(Tier 0 → 1 → 2 → 3)**으로 연결한다. 모든 대사·분기·플래그는 `src/data/dialogue/vs-dialogues.json`과 `src/data/quests/vs-quests.json`을 단일 진실 공급원으로 따른다.
 
-## Sequence 0 — The bell (0–3 min)
+---
 
-**Location:** Bellwether, dusk. Rainwater drips through an abandoned station roof. A warning bell rings once, then repeats with an exact interval.
+## Sequence 0 — 종루 마을과 바람 없는 종소리 (0–3 min · `H01_BELLWETHER_HUB` · Tier 0)
 
-**Player action:** Walk, inspect the bell cable, speak to the signal keeper.
+- **배경:** 해 질 녘의 **종루 마을**. 멀리 폭풍 구름 위로 **백탑의 성채**와 여섯 날개의 **황금의 치천사**가 희미하게 빛난다. 바닥 배수 철창 아래로는 수몰 지하당의 청록빛 수차가 아른거리고, 서쪽 벽면에는 반대편에서 잠긴 철제 화물 승강기 문이 닫혀 있다.
+- **플레이어 시작:** 타이틀에서 선택한 **6대 출신 직업** 중 하나로 접지 제단 옆에서 깨어난다. HUD와 황동 성좌의는 순수 중세 양피지 양식(**Tier 0**)이다.
+- **NPC 비트:**
+  - **종지기 수도사 마르쿠스 (`회색 수도회`):** 동쪽 외곽 성벽로에서 바람 없이 경보 종이 울렸음을 알리며 *"쇠를 크게 울리지 말고 돌눈 아래서 서두르지 말라"*고 조언한다. (`flag_spoke_marcus_intro`)
+  - **수석 렌즈공 리나 (`유리 세공 길드`):** 낡은 황동 성좌의 내부에 정교한 구리 접점이 있음을 짚어 주며, 성벽 아래 배수로(`S01`)에 떨어진 **금지된 모래 석판**을 가져오면 광학 렌즈를 맞춰 주겠다고 약속한다.
 
-**Information:** The bell is not supernatural; it is connected to an old emergency relay. The keeper knows the pattern but not its source.
+## Sequence 1 — 성벽 관문과 돌눈의 응시 (3–7 min · `L01` → `L02` · Tier 0)
 
-**Gameplay lesson:** Movement, interaction, environmental clue.
+- **공간:** 웅장한 고딕 석조 아치(`L01`)를 지나 외곽 성벽로(`L02`)에 진입.
+- **학습:** 첫 원거리 적 **성벽의 돌눈 감시자 (`causeway_watcher`)**가 붉은 조준선과 종소리 예고 후 별살을 발사한다. 석주 엄폐·회피·패링을 익힌다.
+- **환경 단서:** 바닥 철창 아래 등불이 흔들리는 하강 통로(`S01`)가 시야에 들어온다.
 
-**Exit hook:** A retrieval machine has entered the disused platform below.
+## Sequence 2 — 배수로의 금지된 석판 (7–12 min · `S01_SERVICE_TUNNEL` → `H01` · Tier 0 → **Tier 1 해금**)
 
-## Sequence 1 — The platform (3–7 min)
+- **선택 던전:** `S01`에서 첫 근접 적 **성당 수문 기사 (`cathedral_sentinel`)**를 정밀 패링과 가드 카운터로 격파한다.
+- **NPC 조우 — 파문 기사단 카시안:** *"성문을 지키는 아우리엘의 눈부신 날개에 속지 마라. 공명 비술과 정밀 패링으로 쳐 내면 황금 가면이 유리처럼 갈라질 거다."*
+- **보상 & Tier 1 해금:** **금지된 모래 석판 (`flag_s01_tablet_found`)** + **`황동 축전구 (hv_capacitor)`** 획득. `H01` 리나에게 석판을 전하면 현미경으로 수억 개의 직각 배선을 확인하고 성좌의에 유리 렌즈를 장착 → **Astrolabe Tier 1 (`astrolabe_blueprint`) 해금 (`flag_tier1_lens_unlocked`)**. 이제 돌눈과 치천사의 윤곽에 미세한 기하학 격자가 보이기 시작한다.
 
-**Location:** Old transit platform and service tunnel.
+## Sequence 3 — 돌눈 회랑과 접지 제단 (12–17 min · `L03` → `L04`)
 
-**Player action:** Move through a safe traversal room, jump a broken track, inspect a maintenance stencil.
+- **전투 (`L03`):** 원거리 돌눈 감시자 + 근접 수문 기사 조합전. 격파 후 **`금사 도선 (gold_bus_bar)`** 획득.
+- **휴식 & 회로 (`L04`):** **접지 제단**에서 체력·성수를 회복하고 `Tab` 키로 **4×4 황동 성좌의 회로**에 `황동 축전구`·`금사 도선`을 배선해 실제 스탯 상승을 체감한다. 좌측 벽면의 잠긴 승강기 중간 정거장 문을 확인한다.
 
-**Enemy:** Surveyor. It scans first, marks a target, then calls a nearby unit. The player can hide behind a solid obstruction or interrupt the scan.
+## Sequence 4 — 성문 앞 안뜰과 비상 릴레이 앵커 (17–21 min · `L05_RELAY_YARD`)
 
-**Gameplay lesson:** Enemy intent is readable; not every enemy must be fought.
+- **전투:** 대성문 앞 야외 안뜰에서 수문 기사 + 돌눈 감시자 조합을 돌파하고 **`공명 구리 고리 (signal_amp_coil)`** 획득.
+- **편의성:** 안개문 직전에 **비상 릴레이 앵커**를 활성화해 보스 재도전 시 긴 런백을 제거한다.
 
-**Story clue:** The machine scans a component number on the wall before attacking. Its target is a part, not the player personally.
+## Sequence 5 — 성문의 수호천사, 아우리엘 (21–27 min · `B01_WARDEN_ARENA` · **Tier 2 자동 해금!**)
 
-## Sequence 2 — MORA (7–10 min)
+- **1페이즈 (`100% ~ 40%`):** 황금 갑주와 여섯 날개를 펼친 대천사 **아우리엘**이 내려찍기(`judgment_gate_slam`), 날개 횡베기(`seraph_wing_sweep`), 대창 찌르기(`sanctified_thrust`)를 구사한다.
+- **서사 반전의 정점 — 최초 `Veil-Break`:** 패링(`L`)·강공격(`K`)·기도/성술(`Q`)로 외피(`Veil 100`)를 처음 0으로 깨뜨리는 순간, `7f` 히트스톱과 유리 파쇄음·서보 감속음과 함께 황금 날개가 산산이 흩어지고 내부의 **차가운 흑철 서보 골격과 청록 광학 코어**가 3초간 노출된다(`1.5×` 피해). 동시에 **Astrolabe Tier 2 (`telemetry_cyan`)가 자동 해금(`flag_first_veil_break`)**되며 HUD가 천사의 정체를 `[UNIT-04]`로 갱신한다!
+- **2페이즈 (`40% 이하`):** 바닥 황동 도관에 60Hz 오르간/전기 웅웅거림과 함께 `hallowed_rail_surge`가 점등된다. `종소리의 파동` 등 공명 비술로 차단하면 `150f` 대형 경직이 열려 마무리를 넣을 수 있다.
+- **보상:** `relay_spool`, `record_current_packet_01`, `flag_auriel_defeated`.
 
-**Location:** Maintenance alcove.
+## Sequence 6 — 사흘 전의 칙령과 화물 승강기 귀환 (27–30 min · `L07` → `L08` → `L04` / `H01` · **Tier 3 해금**)
 
-**Player action:** Connect MORA to a dead service port; restore a small amount of local power.
+- **내실 제단 (`L07_RELAY_CONTROL`):** 카시안이 기다리는 성당 내실 제단에 성좌의를 맞대면 최근 명령 타임스탬프가 **72시간(사흘) 전**이며 아우리엘의 본명이 **`출입 통제·안전 검사 장치 WARDEN-04`**임이 폭호화된다.
+- **분기 선택 (Tier 3 영구 해금 + `flag_z1_lift_unlocked`):**
+  - **제단 봉인 (`seal`):** `SkyAlert` `grace` 유지, `회색 수도회 +20 / 성좌 대교구 +15 / 유리 세공 길드 -5 / 파문 기사단 -15`.
+  - **중계 복원 (`restore`):** `SkyAlert` **`gaze` (응시의 식 — 인공 폭우 + 물웅덩이 감전)** 발동, `유리 세공 길드 +20 / 파문 기사단 +20 / 회색 수도회 -10 / 성좌 대교구 -20`.
+- **1차 제사장 엘리베이터 (`L08_SHORTCUT_LIFT`):** 제단 옆 승강 수직갱 레버를 당겨 거대한 화물 케이지를 타고 내려오면, 중간 정거장 **`L04 접지 제단`**을 지나 최하단 **`H01 종루 마을`** 초반에 잠겨 있던 서쪽 문 뒤편으로 직통 귀환한다. 바뀐 날씨와 마르쿠스·리나의 Tier 3 반응 대사로 Vertical Slice가 완결된다.
 
-**Dialogue beat:**
-- SEORIN: “It was waiting for a command.”
-- MORA: “Correction. It was executing one.”
-- SEORIN: “From where?”
-- MORA: “The local relay has no authority to answer that.”
+---
 
-**Gameplay lesson:** MORA can interpret and briefly interfere with local devices, but cannot control the network.
+## Narrative State Variables (`src/domain/quests/StoryState.ts`)
 
-**Story clue:** The relay packet timestamp is recent, despite the facility being considered dead for centuries.
-
-## Sequence 3 — First combat lesson (10–15 min)
-
-**Location:** Low Ring service road.
-
-**Enemy:** Custodian, a close-range area-control machine.
-
-**Player action:** Learn telegraph → dodge → punish. A second encounter presents a clear parry opportunity.
-
-**Gameplay lesson:** Dodge preserves position/health; parry creates initiative and interference energy. These are different tactical choices.
-
-**Reward:** Conductor fragments; first rune hint.
-
-## Sequence 4 — Grounding Station (15–18 min)
-
-**Player action:** Activate checkpoint, recover, test weapon module, review the map.
-
-**Narrative beat:** A faded station notice lists evacuation routes. Someone has scratched a new local route over it, showing that people have used the ruin for generations.
-
-**Gameplay lesson:** Checkpoint reset, map graph, safe preparation.
-
-## Sequence 5 — Relay Yard (18–23 min)
-
-**Location:** Outdoor yard with a huge tracking dish visible in the far background.
-
-**Player action:** Fight or bypass a Surveyor + Custodian pair. Use Pulse to interrupt a shield/scan cycle.
-
-**Gameplay lesson:** Signal interference is a tactical tool, not a universal stun button. It creates a short opening with resource cost.
-
-**Story clue:** A few stars move in synchrony. MORA refuses to call them stars, then explains that the local data is incomplete.
-
-## Sequence 6 — WARDEN-04 (23–28 min)
-
-**Boss arena:** A transit access-control chamber with gates, cable channels and a central inspection platform.
-
-**Phase 1:**
-- Gate Slam: vertical tell, move out of marked lane.
-- Inspection Sweep: broad horizontal tell, jump or parry at the contact window.
-- Recovery: service aperture opens briefly; punish once or twice.
-
-**Phase 2:**
-- Power rails activate in a visible sequence.
-- Player must reposition between safe lanes.
-- Pulse interrupts one rail controller, exposing the rear service port.
-
-**Boss design principle:** The boss is dangerous because it performs its former job at an inhuman scale, not because it is evil.
-
-**Reward:** Relay Spool, a traversal tool for cable anchors; WARDEN's recent command packet.
-
-## Sequence 7 — The command (28–30 min)
-
-**Location:** Relay control room.
-
-**Player action:** Read a short maintenance log and choose Restore or Isolate.
-
-**Choice consequence:**
-- Restore: local warning and route systems return; additional machine patrols become active.
-- Isolate: immediate patrol pressure decreases; some relay records and a route remain inaccessible until a later power source is found.
-
-**Closing line:**
-- MORA: “The command was issued three days ago.”
-- SEORIN: “Then someone is still up there.”
-- MORA: “That conclusion is not supported.”
-- SEORIN: “I didn't ask what was supported.”
-
-The player returns to Bellwether with a new question, not a complete answer.
-
-## Story mystery rules
-
-1. Every major reveal has at least two earlier clues.
-2. The player can infer that the orbital network is artificial before the game confirms it.
-3. CANTICLE's protective objective is revealed before the player learns the full political failure.
-4. MORA's complicity is seeded through omissions and permissions, not a sudden villain turn.
-5. Human factions have material stakes and credible arguments.
-
-## Narrative state variables
-
-- `relayPolicy`: `unknown | restored | isolated`
-- `bellwetherTrust`: numeric/enum, changed by witnessed actions
-- `coilGuildStanding`
-- `quietOrderStanding`
-- `verdantCompactStanding`
-- `moraDisclosureLevel`
-- `archiveEvidenceSet`
-
-Avoid branching the entire campaign. Use state changes for dialogue, local routes, services, enemy placement and ending prerequisites.
+- `astrolabeTier`: `0 | 1 | 2 | 3` / `maxUnlockedTier`: `0 | 1 | 2 | 3`
+- `l07Choice`: `'none' | 'seal' | 'restore'`
+- `factions`: `{ see_of_the_choir, high_curia, ash_friars, glasswrights, leaden_order, cloister_keepers, the_unbound }`
+- `flags`: `src/data/quests/vs-quests.json`의 `worldFlags` 레지스트리 참조.

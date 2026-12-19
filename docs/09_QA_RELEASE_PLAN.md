@@ -15,9 +15,10 @@
 ### Integration tests
 - Player + enemy hit resolver
 - 보스 페이즈 전환
-- 접지소 저장 및 재로드
+- 접지 제단 저장 및 재로드
 - door link 이동 / target spawn ID
-- 신호 간섭 후 적 상태 전이
+- 위상 파쇄(`Veil-Break`)·공명 간섭 후 적 상태 전이
+- 단계적 진실 해금(Tier 0→1→2→3) 및 `Sky Alert` 상태 전이
 
 ### Browser tests (Playwright)
 - 페이지 로딩, Canvas 존재, 게임 크기

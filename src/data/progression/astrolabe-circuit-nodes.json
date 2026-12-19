@@ -4,7 +4,7 @@
     "cols": 4,
     "rows": 4
   },
-  "wireBudgetInitial": 10,
+  "wireBudgetInitial": 6,
   "fixedNodes": {
     "power_core": {
       "col": 0,
@@ -30,26 +30,14 @@
       "techName": "고압 전해 축전기 (450V)",
       "size": [
         1,
-        1
+        2
       ],
       "targetOutput": "any",
+      "verticalSliceObtainable": true,
+      "dropRoomId": "S01_SERVICE_TUNNEL",
       "effects": {
         "maxInterferenceBonus": 25,
         "decayMultiplier": 0.75
-      }
-    },
-    {
-      "id": "ceramic_resistor",
-      "mythName": "도기 절연석",
-      "techName": "세라믹 시멘트 저항기 (10Ω)",
-      "size": [
-        1,
-        1
-      ],
-      "targetOutput": "any",
-      "effects": {
-        "overloadSelfDamageMultiplier": 0.4,
-        "guardChipReduction": 0.3
       }
     },
     {
@@ -61,9 +49,43 @@
         1
       ],
       "targetOutput": "output_melee",
+      "verticalSliceObtainable": true,
+      "dropRoomId": "L03_SCANNER_VERGE",
       "effects": {
         "deflectWindowBonusFrames": 2,
         "guardCounterPostureMultiplier": 1.2
+      }
+    },
+    {
+      "id": "signal_amp_coil",
+      "mythName": "공명 구리 고리",
+      "techName": "RF 신호 증폭 코일",
+      "size": [
+        2,
+        1
+      ],
+      "targetOutput": "output_signal",
+      "verticalSliceObtainable": true,
+      "dropRoomId": "L05_RELAY_YARD",
+      "effects": {
+        "riteCostDelta": -6,
+        "veilBreakDurationBonusSec": 0.6
+      }
+    },
+    {
+      "id": "ceramic_resistor",
+      "mythName": "도기 절연석",
+      "techName": "세라믹 시멘트 저항기 (10Ω)",
+      "size": [
+        2,
+        2
+      ],
+      "targetOutput": "any",
+      "verticalSliceObtainable": false,
+      "dropRoomId": "S02_FLOODED_SUBSTATION",
+      "effects": {
+        "overloadSelfDamageMultiplier": 0.4,
+        "guardChipReduction": 0.3
       }
     },
     {
@@ -72,26 +94,14 @@
       "techName": "쇼트키 역류 방지 다이오드",
       "size": [
         1,
-        1
+        2
       ],
       "targetOutput": "output_mobility",
+      "verticalSliceObtainable": false,
+      "dropRoomId": "F03_PUMP_CONDUIT",
       "effects": {
         "dodgeIFrameBonus": 2,
         "staminaCostMultiplier": 0.9
-      }
-    },
-    {
-      "id": "signal_amp_coil",
-      "mythName": "공명 구리 고리",
-      "techName": "RF 신호 증폭 코일",
-      "size": [
-        1,
-        1
-      ],
-      "targetOutput": "output_signal",
-      "effects": {
-        "signalArtCostDelta": -6,
-        "desyncDurationBonusSec": 0.6
       }
     },
     {
@@ -103,6 +113,8 @@
         2
       ],
       "targetOutput": "all_connected",
+      "verticalSliceObtainable": false,
+      "dropRoomId": "A04_HIGH_VIADUCT",
       "effects": {
         "criticalExecutionMultiplier": 1.4,
         "healRatioOnCritical": 0.15

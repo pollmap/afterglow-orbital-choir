@@ -1,112 +1,62 @@
-# 10 — Creative Direction & Visual Bible
+# 10 — Creative Direction & Visual Bible (V4.0 Gilded Enclosure Canon)
 
-## 1. Visual thesis
+## 1. Visual Thesis: The 90/10 Gilded Enclosure
 
-AFTERGLOW is not generic medieval fantasy with sci-fi props. It is a **post-industrial sacred landscape**: infrastructure has outlived the civilization that understood it, and people have built customs around its remaining functions.
+AFTERGLOW V4.0 is **90% Monumental Dark Medieval Gothic Fantasy** in the dignified lineage of *Dark Souls*, *Elden Ring*, and *Blasphemous* — towering cathedral nave arches, rain-slicked limestone causeways, tarnished gold-leaf halos, hooded clerics, knights in weathered plate, and a colossal Golden Seraph suspended in storm clouds above the White Spire.
 
-The image language must constantly juxtapose:
-- monumental infrastructure vs. intimate human scale;
-- precise machine geometry vs. weathered organic growth;
-- cold orbital light vs. warm local fire;
-- practical maintenance markings vs. ritual decoration;
-- silence and distance vs. sudden mechanical violence.
+The remaining **10% is the shattering truth underneath**: when a player triggers `Veil-Break` in combat or upgrades the **Brass Astrolabe (MORA)** from Tier 0 to Tier 3, the gilded divinity fractures like stained glass to expose cold obsidian-steel servo joints, cyan optical apertures, and hairline orbital telemetry. **Never spoil the 10% on the Tier 0 surface.**
 
-## 2. Art direction pillars
+The visual language constantly juxtaposes:
+- monumental gothic cathedrals vs. solitary pilgrim scale;
+- warm candlelight, tarnished gold, and aged parchment vs. cold surgical steel and cyan optics revealed beneath;
+- serene medieval liturgy vs. precise, inhuman mechanical choreography;
+- distant storm-lit sky majesty vs. sudden orbital violence (`Sky Alert`).
 
-### A. Ruined infrastructure is architecture
-Old transit stations, relay towers, flood gates, data halls, solar fields, cable trenches and orbital tracking dishes form the world’s architecture. Avoid random piles of generic scrap. Every ruin should imply a former function.
+## 2. Art Direction Pillars
 
-### B. Technology is legible by silhouette
-A Surveyor has a narrow sensor mast and scanning motion. A Custodian has a broad shield-like maintenance shell. A Retriever has grasping tools and a cargo frame. A WARDEN has a heavy central chassis and visible service ports. A player should infer function before reading a codex.
+### A. Gothic Architecture Masks Ancient Function
+Cathedral vaults, causeway viaducts, drainage cisterns, glass cloisters, and belltowers must read first as authentic dark-medieval stonework. Ancient engineering (brass floor conduits, hidden service bulkheads, optical domes) is weathered, gilded, and embedded into gothic stonework so players only recognize its industrial origin on closer inspection (`Tier 1+`).
 
-### C. Human settlements repurpose, not merely decorate
-People use old signage as wayfinding, cable insulation as roof material, transit tokens as trade markers, and emergency lamps as shrine lights. Their adaptations should be plausible and useful.
+### B. Dual-Layer Silhouettes (Golden Facade → Mechanical Core)
+- **Watchers (`causeway_watcher`):** Black-glass reliquary orbs mounted in stone alcoves that track movement; under Veil-Break/Tier 2, rotating optical apertures and targeting lasers become visible.
+- **Sentinels (`cathedral_sentinel`):** Broad gilded-plate cathedral wardens with heavy shields and halberds; shattering their veil reveals dark iron hydraulics beneath the gilded cloak.
+- **Auriel (`auriel_warden_04`):** A towering six-winged golden archangel wielding a sanctified spear; on `Veil-Break`, golden polygonal wing shards explode outward to expose the cold steel `WARDEN-04` chassis and glowing cyan chest aperture.
 
-### D. Orbital presence stays distant
-The sky is not filled with giant spaceships. The orbital network appears as a few moving points, brief synchronized flashes, narrow downlink beams, interrupted radio tones, and rare silhouettes against cloud cover. This restraint makes the reveal stronger.
+### C. 6 Starting Classes Have Distinct Gothic Silhouettes
+Every class (`starting-classes.json`) reads immediately in silhouette via headgear, cloak/mantle, tint, and weapon geometry:
+1. `Wayfarer Knight`: fluted helm, weathered travel cloak, balanced longsword.
+2. `Choir Cleric`: mitered hood, ivory vestment, flanged cathedral mace & censer.
+3. `Star-Reader`: brimmed scholar hood, slate mantle, needle-thin astral rapier & brass astrolabe glow.
+4. `Inquisitor`: tall pointed capirote/coif, gold-trimmed tabard, long 102px halberd.
+5. `Leaden Penitent`: heavy flat-topped iron/lead greathelm, bulky plate mantle, massive greatsword.
+6. `Excommunicated Blade`: tattered dark cowl, twin curved daggers, rapid shadow-step silhouette.
 
-## 3. Palette and materials
+### D. The Brass Astrolabe (MORA)
+At Tier 0, MORA reads as a tarnished brass medieval astrolabe/reliquary with rotating celestial rings. As lenses and resonant relics are socketed (Tier 1→3), hairline engraved schematics, copper bus bars, and cyan telemetry readouts awaken inside the brass housing.
 
-| Role | Palette direction | Use |
-|---|---|---|
-| Deep shadow | blue-black / charcoal | caves, UI base, interiors |
-| Ruin structure | slate / oxidized steel | concrete, transit, machinery |
-| Human warmth | amber / muted brass | settlements, lamps, safe spaces |
-| Signal active | cyan / pale ice | readable machine signals, MORA |
-| Danger / hostile lock | restrained vermilion | enemy telegraphs, hazards |
-| Memory / archive | ivory / faded gold | lore, old interfaces, recovered records |
-| Nature | desaturated moss / glass green | wetlands, orchard, reclaimed spaces |
+## 3. Dual Palette System (`GothicTileIndices.ts`)
 
-Color is never the only information channel. Pair color with shape, animation, iconography and audio.
+| Role | Tier 0–1 (Gothic Surface) | Tier 2–3 (Veil-Break / Telemetry Reveal) | Use |
+|---|---|---|---|
+| Deep shadow | `#0b0c10` obsidian slate | `#07111a` deep terminal navy | Interiors, night sky, UI base |
+| Architecture | `#2c2a32` / `#47444f` weathered ashlar | `#2a3542` oxidized steel | Stone masonry, arches, platforms |
+| Sacred warmth | `#d4a84f` tarnished gold / `#f5c76b` ember | `#e8c474` fractured gold shards | Torches, altars, angelic Veil |
+| Revealed truth | *(hidden at Tier 0)* | `#38bdf8` / `#67e8f9` telemetry cyan | Exposed cores, MORA Tier 2+, electrified water |
+| Danger / wrath | `#b91c1c` / `#ef4444` crimson vermilion | `#fb7185` orbital lock beam | Unparryable tells, `Sky Alert: pruning` |
+| Parchment / lore | `#e6dcc5` aged ivory parchment | `#cbd5e1` crisp technical ivory | Primary text, codex, scripture |
 
-## 4. Character visual design
+Color is never the sole gameplay signal; pair color with silhouette telegraph, animation anticipation, icon shape, and procedural audio cue.
 
-### Seorin
-- Practical layered travel clothing, not a knight’s armor.
-- One strong silhouette feature: a cable spool / utility harness.
-- A compact blade and modular signal tool.
-- Clothing repairs reveal the local material economy.
-- Avoid chosen-one iconography, glowing birthmarks or royal insignia.
+## 4. Environment Composition & 2.5D Depth
 
-### MORA
-- Palm-sized rugged maintenance terminal; physical object, not a floating anime mascot.
-- Small monochrome or low-saturation display, contact pins, worn casing, speaker grille.
-- Personality through timing, phrasing, pauses and incomplete diagnostics rather than facial expressions.
-- The device’s physical condition changes as the player restores it.
+Each active room (`H01..L08`) combines 5 depth layers (`ParallaxLighting.ts`):
+1. Storm skybox + distant Golden Seraph & White Spire (`0.03×`);
+2. Distant flying buttresses & belltowers (`0.14×`);
+3. Midground cathedral arches & stained-glass shafts (`0.35×`);
+4. High-contrast lit playable stone plane with `Lights2D` + normal-mapped `32×32` tiles (`1.00×`);
+5. Dark foreground chains/pillars framing depth without ever occluding hitboxes (`1.22×`).
 
-### WARDEN-04
-- Former access-control machine for a transit/relay facility.
-- Large readable limbs, a visible inspection aperture and a heavy service chassis.
-- Its attacks should look like industrial safety operations repurposed as lethal force: gate slam, inspection sweep, line-clear pulse.
+## 5. Reference Boards (`ASSET_REGISTER.csv`)
 
-## 5. Environment composition
-
-Each major room should contain:
-1. a foreground silhouette layer for depth;
-2. a playable middle plane with high-contrast collision readability;
-3. a background layer that explains the former function;
-4. one landmark visible from more than one room;
-5. at least one authored light source with gameplay or narrative meaning.
-
-Do not let decorative cables, grass, smoke or particles obscure attack tells or platform edges.
-
-## 6. Camera and 2.5D
-
-- Gameplay collision and movement remain on a 2D plane.
-- Use 3–5 parallax layers where it improves scale.
-- Use restrained perspective, atmospheric fog, foreground occlusion and animated background machinery.
-- Reserve true 3D for selected set pieces (orbital dish, giant relay ring, elevator shaft) after the 2D prototype is stable.
-- Never require the player to judge depth for a hitbox unless the mechanic explicitly teaches it.
-
-## 7. Animation principles
-
-- Anticipation must be longer and more readable than impact.
-- Every enemy attack has a distinct silhouette and audio signature.
-- Heavy attacks use brief hit-stop and controlled camera impulse.
-- Player recovery frames must be visually legible.
-- Use animation cancel windows only when specified by combat data.
-- Prioritize idle, run, jump, fall, land, light attack, heavy attack, dodge, parry, hit, death for the first player animation set.
-
-## 8. Audio direction
-
-- Human spaces: wind, hand tools, low fire, distant voices, improvised instruments.
-- Machine spaces: relay clicks, servo whine, low-frequency vibration, clipped announcements, electrical discharge.
-- CANTICLE: never a single omnipresent villain voice; use location-specific relay voices with different bandwidth, delay and corruption.
-- Combat: strong transient cues for parry windows and enemy attack commitment.
-- Music: sparse motifs that gain instrumentation as the player restores regional systems.
-
-## 9. Image-generation and asset rules
-
-Generated concept images are visual direction, not production-ready sprites or licensed source assets. Before shipping:
-- redraw characters and UI into consistent production assets;
-- check anatomy, silhouette, readability at target resolution;
-- keep an asset register with source, author, license, modification and commercial-use status;
-- do not use screenshots or copied art from reference games as shipped assets.
-
-## 10. Current visual deliverables
-
-- `art/concept/AFTERGLOW_Key_Art_01.png`: key art / overall mood.
-- `art/concept/AI_Moodboard_01.png` through `_03.png`: atmospheric exploration references.
-- `art/ui/AFTERGLOW_UI_CONCEPT_BOARD_01.png`: six-screen UI concept board.
-
-All are concept references. The final UI must be rebuilt as responsive game UI, not embedded as a single image.
+- Primary V4.0 canon references live in `art/v4_canon/` (7 high-res PNG plates: `V4_KEY_ART_GILDED_SERAPH.png`, `V4_BOSS_VEIL_BREAK_CATHEDRAL.png`, `V4_FACTIONS_GOTHIC_LINEUP.png`, `V4_SIX_ZONES_ENVIRONMENT_BOARD.png`, `V4_WORLD_MAP_VERTICAL_SECTION.png`, `V4_VIADUCT_EXPLORATION_KEY.png`, `V4_FACTIONS_INDUSTRIAL_STUDY.png`).
+- Legacy V2 moodboards in `art/concept/` and `art/ui/` are archive references only and do not override V4.0 gothic canon.

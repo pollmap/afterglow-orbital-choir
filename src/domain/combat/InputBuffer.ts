@@ -3,18 +3,21 @@ export type BufferedCombatAction =
   | 'heavy_attack'
   | 'dodge'
   | 'deflect'
+  | 'guard'
   | 'jump'
-  | 'signal_art';
+  | 'rite';
 
 export interface BufferedEntry {
   readonly action: BufferedCombatAction;
   readonly expiresAtTick: number;
+  readonly pushedAtTick: number;
 }
 
 const ACTION_PRIORITY: Record<BufferedCombatAction, number> = {
-  deflect: 5,
-  dodge: 4,
-  signal_art: 3,
+  deflect: 6,
+  dodge: 5,
+  guard: 4,
+  rite: 3,
   heavy_attack: 2,
   light_attack: 1,
   jump: 0,
@@ -32,22 +35,34 @@ export class InputBuffer {
   }
 
   push(action: BufferedCombatAction, currentTick: number, windowFrames = this.defaultWindowFrames): void {
+    if (!Number.isInteger(currentTick) || currentTick < 0) {
+      throw new RangeError('currentTick must be a non-negative integer');
+    }
+    if (!Number.isInteger(windowFrames) || windowFrames < 1) {
+      throw new RangeError('windowFrames must be a positive integer');
+    }
     this.prune(currentTick);
+    // Strict half-open interval [currentTick, currentTick + windowFrames) => exactly windowFrames ticks
     const expiresAtTick = currentTick + windowFrames;
     const existingIndex = this.entries.findIndex((e) => e.action === action);
     if (existingIndex >= 0) {
-      this.entries[existingIndex] = { action, expiresAtTick };
+      this.entries[existingIndex] = { action, expiresAtTick, pushedAtTick: currentTick };
     } else {
-      this.entries.push({ action, expiresAtTick });
+      this.entries.push({ action, expiresAtTick, pushedAtTick: currentTick });
     }
   }
 
   prune(currentTick: number): void {
-    this.entries = this.entries.filter((e) => e.expiresAtTick >= currentTick);
+    if (!Number.isInteger(currentTick) || currentTick < 0) {
+      throw new RangeError('currentTick must be a non-negative integer');
+    }
+    this.entries = this.entries.filter((e) => currentTick < e.expiresAtTick);
   }
 
   /**
-   * Consumes the highest-priority buffered action allowed by the caller's filter.
+   * Consumes the highest-priority buffered action allowed by the caller's filter,
+   * clearing the consumed action and any lower-priority stale entries so old queued
+   * inputs do not unexpectedly auto-fire after a defensive override.
    */
   consume(
     currentTick: number,
@@ -56,12 +71,18 @@ export class InputBuffer {
     this.prune(currentTick);
     const candidates = this.entries
       .filter((e) => canExecute(e.action))
-      .sort((a, b) => ACTION_PRIORITY[b.action] - ACTION_PRIORITY[a.action]);
+      .sort((a, b) => {
+        const prioDiff = ACTION_PRIORITY[b.action] - ACTION_PRIORITY[a.action];
+        return prioDiff !== 0 ? prioDiff : b.pushedAtTick - a.pushedAtTick;
+      });
 
     const chosen = candidates[0];
     if (!chosen) return null;
 
-    this.entries = this.entries.filter((e) => e.action !== chosen.action);
+    const chosenPriority = ACTION_PRIORITY[chosen.action];
+    this.entries = this.entries.filter(
+      (e) => e.action !== chosen.action && ACTION_PRIORITY[e.action] > chosenPriority,
+    );
     return chosen.action;
   }
 

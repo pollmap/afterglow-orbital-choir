@@ -1,152 +1,73 @@
-# 07 — Vertical Slice: Room-by-Room Production Specification
+# 07 — Vertical Slice: Room-by-Room Production Specification (V4.0 Canon)
 
-**Purpose:** make the first 20–30 minute route directly buildable. All numbers remain prototype hypotheses until playtested.
+**Purpose:** `src/data/world/world-graph.json`의 10개 Vertical Slice 활성 방(`H01`, `L01..L05`, `S01`, `B01`, `L07`, `L08`)을 `public/maps/<ROOM>.json`(`32×32px` Tiled JSON)으로 직접 제작하기 위한 방별 상세 명세.
 
-## 1. Slice acceptance goals
+## 1. 공통 공간·플랫포밍 규격
 
-1. The player understands movement, one weapon, attack timing, dodge and deflect.
-2. Signal Interference changes enemy behavior in a readable way.
-3. The first boss teaches pattern learning and a maintenance-panel opening.
-4. A checkpoint and shortcut make the room graph feel connected.
-5. The player discovers that an old relay is receiving current commands.
+- **타일 규격:** `32×32px`, 타일셋 `public/assets/tilesets/gothic_stone_32.png` (+ 노멀맵 `gothic_stone_32_n.png`).
+- **플레이어 점프 규격:** 중력 `1250 px/s²`, 점프 초속 `-600 px/s`, 최대 점프 고도 **`144px` (4.5타일)**, 최대 수평 점프 **`240px` (7.5타일)**, 코요테 `6f`, 버퍼 `8f`.
+- **설계 안전선:** 모든 필수 발판 높이는 `≤ 112px`(3.5타일), 필수 간극은 `≤ 192px`(6타일).
 
-## 2. Room flow
+## 2. 방별 제작 명세 (10개 활성 방)
 
-```text
-L01 Bellwether Gate
-   |
-L02 Ring Road ---- S01 Service Tunnel (optional)
-   |
-L03 Scanner Verge
-   |
-L04 Grounding Station
-   |
-L05 Relay Yard
-   |
-L06 Relay Control Approach
-   |
-B01 WARDEN-04 Arena
-   |
-L07 Relay Control Room
-   |
-L08 Shortcut Lift -> returns to L04
-```
+### `H01_BELLWETHER_HUB` (`H01.json` · 1920×720 · 고도 0) — 종루 마을
+- **목적:** 중앙 수직 허브, 톤 확립, 3대 랜드마크 시야선, NPC 대화, 정비.
+- **랜드마크 & 시야선:** 상단 폭풍 구름 속 **황금의 치천사 & 백탑**, 바닥 배수 철창 아래 **수몰 지하당** 청록 불빛(`F01` 봉인 예고), 좌측 잠긴 **화물 승강 문**(`flag_z1_lift_unlocked` 필요).
+- **오브젝트:** 접지 제단(휴식/저장/회로/출신 변경), NPC **마르쿠스**(종탑 아래), NPC **리나**(지하 유리 공방 입구).
+- **출구:** 동쪽 `east_gate → L01`, 서쪽 `west_lift_locked → L08`(잠김), 하단 `drain_hatch → F01`(VS 봉인 예고), 상단 `belltower_ladder → A04`(잠김).
 
-## 3. Room specifications
+### `L01_LOW_RING_GATE` (`L01.json` · 1920×720 · 고도 0) — 성벽 관문
+- **목적:** 안전한 이동·점프·회피·공격 감각 학습과 웅장한 고딕 성벽 도입.
+- **지형:** 2화면 폭의 석조 성벽 길, 낮은 석조 단차(`96px`), 부서진 아치와 촛불 화로, 고공에서 반짝이는 원거리 성당 첨탑.
+- **위협:** 없음. 첫 돌눈 성상(비활성)과 회색 수도회의 경고 석비 배치.
 
-### L01 — Bellwether Gate
-- Purpose: teach move, jump, interact, tone.
-- Geometry: flat two-screen street, one low obstacle, visible inaccessible rail platform.
-- Threats: none; one short authored incident after player interaction.
-- Props: water pump, transit sign, warning bell, patched cable.
-- QA: player cannot get trapped behind props; signs readable at 1280x720.
+### `L02_RING_ROAD` (`L02.json` · 2240×720 · 고도 +1) — 외곽 성벽로
+- **목적:** 원거리 예고 읽기와 숨겨진 하부 통로(`S01`) 발견.
+- **지형:** 완만한 석조 계단, 석조 기둥 엄폐물 2곳, 바닥 쇠창살 아래 희미한 등불이 보이는 하강 구멍(`floor_grate_down → S01`).
+- **적 배치:** `causeway_watcher` 1체(`x=960, y=540`). 조준선과 종소리 예고를 보고 엄폐·회피·패링으로 대응.
 
-### L02 — Ring Road
-- Purpose: teach safe movement and spatial reading.
-- Geometry: gentle elevation, one low platform, overhead road sign landmark.
-- Threat: distant Surveyor scans but does not attack until the player crosses a marked line.
-- Interaction: manual lever raises a dead road barrier.
-- Secret hint: service door visible in the background but unreachable on first pass.
+### `S01_SERVICE_TUNNEL` (`S01.json` · 1600×720 · 고도 -1) — 성벽 하부 배수로 (선택 던전)
+- **목적:** 호기심 보상, **Astrolabe Tier 1 해금 단서**, 첫 근접 정예 교전.
+- **지형:** 성벽 아래 어두운 석조 배수로, 한 방향 쇠창살 발판과 복귀 사다리, 동쪽 끝 잠긴 수몰 지하당 격벽(`flag_z2_drain_sluice_open` 예고).
+- **적/NPC/보상:** `cathedral_sentinel` 1체(`x=780`), **파문 기사단 카시안** 조우, **금지된 모래 석판(`flag_s01_tablet_found`)** + 성좌의 부품 **`황동 축전구 (hv_capacitor)`** 획득.
 
-### L03 — Scanner Verge
-- Purpose: teach ranged telegraphs and line-of-sight.
-- Geometry: one long lane, two cover pockets.
-- Threat: one Surveyor. It scans, paints a targeting line, pauses, fires a bolt.
-- Counterplay: break line of sight, dodge, or Pulse during charge.
-- Reward: small resource cache and one record fragment.
-- QA: Surveyor cannot shoot through designated cover; warning is both visible and audible.
+### `L03_SCANNER_VERGE` (`L03.json` · 2240×720 · 고도 +1) — 돌눈 회랑
+- **목적:** 원거리(`Watcher`) + 근접(`Sentinel`) 조합전과 고저차 활용.
+- **지형:** 2단 석조 회랑(높이차 `96px`), 스테인드글라스 채광창, 남쪽 봉인 문(`S03` 예고).
+- **적/보상:** `causeway_watcher`(`x=640, y=480`) + `cathedral_sentinel`(`x=1120, y=560`), 성좌의 부품 **`금사 도선 (gold_bus_bar)`** 획득.
 
-### S01 — Service Tunnel (optional)
-- Purpose: curiosity reward and hidden loop.
-- Geometry: narrow passage below road surface, drop-down and return ladder.
-- Threat: one Custodian with room to retreat.
-- Reward: Capacitor module (post-slice upgrade) or a small material cache in the MVP.
-- QA: discovered through sound / airflow cue; no mandatory item hidden here.
+### `L04_GROUNDING_STATION` (`L04.json` · 1600×720 · 고도 +2) — 접지 제단
+- **목적:** 중간 안전 지대, 저장·휴식·성좌의 회로 편집, 1차 지름길 예고.
+- **지형:** 아치형 예배당, 중앙 접지 제단, 좌측 벽면의 잠긴 승강기 문(`lift_mid_stop → L08`, *"반대편에서 작동하지 않음"*), 하부 봉인 문(`S02` 예고).
+- **NPC:** 순례길을 따라 올라온 **마르쿠스**가 성문 너머 아우리엘의 위협을 경고.
 
-### L04 — Grounding Station
-- Purpose: safe zone, checkpoint, rest and recovery.
-- Systems: rest, save, heal, one loadout placeholder.
-- Narrative: a grounding symbol has become a religious mark.
-- QA: resting resets standard enemies in L02–L03; boss state follows its explicit encounter rule.
+### `L05_RELAY_YARD` (`L05.json` · 2240×720 · 고도 +2) — 성문 앞 안뜰
+- **목적:** 보스 직전 압박전과 **비상 릴레이 앵커**를 통한 쾌적한 재도전 동선 확립.
+- **지형:** 대성문 앞 넓은 석조 안뜰, 야외 물웅덩이(`SkyAlert` `gaze` 시 감전 위험 지대!), 동쪽 끝 안개문 직전에 **비상 릴레이 앵커** 배치.
+- **적/보상:** `cathedral_sentinel`(`x=580`) + `causeway_watcher`(`x=980`), 성좌의 부품 **`공명 구리 고리 (signal_amp_coil)`** 획득.
 
-### L05 — Relay Yard
-- Purpose: teach mixed enemy priority and signal interruption.
-- Geometry: broad yard, one raised platform, a Wisp Relay support node (optional after MVP).
-- MVP threat: one Custodian; a second enemy is added only after basic combat is readable.
-- Environmental device: maintenance port opens a side gate or reveals a power route after Pulse.
-- QA: encounter is beatable without Signal Cells; Pulse provides a tactical advantage.
+### `B01_WARDEN_ARENA` (`B01.json` · 1600×720 · 고도 +2) — 대성문 안뜰 (아우리엘의 회랑)
+- **목적:** Vertical Slice의 전투·서사 클라이맥스.
+- **지형:** 평탄한 대성당 회랑 아레나(낙사 구간 없음), 바닥 황동 도관 레일 3구간(2페이즈 `hallowed_rail_surge` 점등), 진입 시 서쪽 안개문 봉쇄.
+- **보스:** **성문의 수호천사, 아우리엘 (`auriel_warden_04`)** — `HP 1100`, `Posture 180`, `Veil 100`, `P2 @ 40%`.
+  - **최초 `Veil-Break` 시:** 황금 날개가 유리처럼 부서지며 흑철 서보 코어가 드러나고 **Astrolabe Tier 2가 자동 해금**된다!
+  - **격파 보상:** `relay_spool`, `record_current_packet_01`, `flag_auriel_defeated` → 동쪽 문(`east_control → L07`) 개방.
 
-### L06 — Relay Control Approach
-- Purpose: pressure corridor before boss.
-- Geometry: two compact rooms, one drop-down, return lift visible but locked.
-- Threat: one Custodian or one Surveyor variant, not both on first entry.
-- Clue: maintenance plate reads `PERIMETER / AUTHORIZED TECHNICIANS ONLY`.
-- QA: no unavoidable fall damage; return lift visible before boss.
+### `L07_RELAY_CONTROL` (`L07.json` · 1440×720 · 고도 +2) — 성문 내실 제단
+- **목적:** 1차 서사 반전 완성(**Tier 3 해금**), 세력 분기 선택, 하늘 경보 연동.
+- **지형:** 조용한 성당 내실. 제단 뒤 벽면에서 황금 벽화가 벗겨지며 숨겨진 중계 단자와 60Hz 공명이 드러난다. 동쪽 교량(`east_orchard_bridge → G01`)은 `relay_spool` 획득 후 VS 이후 구역 예고.
+- **이벤트:** **카시안** 조우 + 내실 제단 상호작용(`vs-dialogues.json` `l07AltarChoice`) → **`seal`** 또는 **`restore`** 선택 시 **Tier 3 해금**, `SkyAlert`·세력 우호도 반영, **`flag_z1_lift_unlocked`** 개방.
 
-### B01 — WARDEN-04 Arena
-- Purpose: prove the combat loop.
-- Geometry: spacing lane, retreat area, two low obstructions, no lethal pit.
-- Boss: two phases.
-- Phase transition: around 60% HP, connects to relay and activates two floor lanes after visible charge-up.
-- Reward: Relay Spool, first major record, route unlock.
-- QA: tracking does not snap unfairly; every damaging lane is telegraphed; missed deflect can be recovered with dodge / spacing.
+### `L08_SHORTCUT_LIFT` (`L08.json` · 1280×1920 · 수직 갱) — 화물 승강 수직갱
+- **목적:** 다크 소울 1 제사장 엘리베이터 감동 구현.
+- **지형:** 단일 고층 수직 방(`1280×1920px`). 작동 가능한 철제 화물 승강 케이지와 3개 층 출입구:
+  - **최상단(`y≈320`):** `top_control → L07_RELAY_CONTROL`
+  - **중간 정거장(`y≈1020`):** `station_mid_stop → L04_GROUNDING_STATION`
+  - **최하단(`y≈1720`):** `hub_exit → H01_BELLWETHER_HUB` (초반 종루 마을 좌측 잠긴 문 뒤편으로 직통 귀환!)
 
-### L07 — Relay Control Room
-- Purpose: first narrative reversal.
-- Geometry: quiet compact room with no mandatory combat.
-- Choice: restore local signal or keep it isolated.
-- Reveal: command timestamp is current, not a centuries-old recording.
-- MORA line: “This is not a recording. The source is answering now.”
-- QA: player understands at least one consequence before confirming.
+## 3. 대화·연출 예산
 
-### L08 — Shortcut Lift
-- Purpose: create a loop to checkpoint.
-- Geometry: one-way elevator from control room to station-side platform.
-- Reward: shortcut, changed NPC dialogue, new map branch.
-- QA: return is clearly faster than retracing the route.
-
-## 4. Prototype tuning hypotheses
-
-### Player
-- HP: 100
-- Stamina: 100
-- Light attack stamina: 8
-- Dodge stamina: 20
-- Heal charges: 3 (if healing is included in the current test build)
-- Heal amount: 35 HP
-- Signal Cells: 2
-- Base move speed: start around 220 px/s at 1280x720.
-
-### Custodian
-- HP: 70
-- Attack damage: 12
-- Recovery: 0.65–0.9 sec
-- Desynchronised duration: 2.0 sec (ordinary enemy only).
-
-### WARDEN-04
-- HP: start around 650; tune after blind playtests.
-- Phase transition: 60% HP.
-- Core exposure: 2.0–2.5 sec.
-- Break threshold: 3 interference units (placeholder).
-- Disruption resistance after break: 4 sec.
-
-## 5. Dialogue / cutscene budget
-
-- Opening setup: 30–45 sec.
-- MORA activation: 20–30 sec.
-- Boss intro: 5–8 sec, skippable after first clear.
-- Network voice reveal: 15–25 sec.
-- NPC return response: 20–30 sec.
-
-Mandatory non-interactive presentation should remain under roughly two minutes in the first slice. The player should learn through spaces and actions.
-
-## 6. Playtest questions
-
-- Can the player explain why they were hit?
-- Do they distinguish dodge from deflect?
-- Do they use Pulse without an explicit tooltip after seeing its first example?
-- Do they notice the optional tunnel?
-- Do they understand the boss phase transition?
-- Do they understand that the relay is receiving live commands?
-- Which room do they want to explore further?
-- Which action feels least responsive?
+- 마르쿠스/리나 도입 대화: 20~35초 (스킵 가능).
+- 아우리엘 보스 등장 타이틀 카드: 2초, 최초 위상 파쇄 연출: 7f 히트스톱 + 인게임 텔레메트리 알림(전투 흐름 끊지 않음).
+- `L07` 내실 제단 복호화 및 선택: 20~30초.
+- 전체 필수 비인터랙티브 연출은 2분 이내로 제한한다.

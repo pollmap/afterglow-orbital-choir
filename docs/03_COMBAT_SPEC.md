@@ -1,145 +1,95 @@
-# 03 — Combat Specification
+# 03 — Combat Specification (V4.0 Gilded Enclosure Canon)
 
 ## 1. 전투의 핵심 약속
 
-전투는 적의 동작을 읽고, 적절한 거리와 타이밍을 선택하며, 공격 기회를 만들어 내는 과정이다. 신호 간섭은 기본 공격의 대체물이 아니라 적의 기계적 작동 원리를 역이용하는 추가 전술이다.
+전투는 적의 예고 동작을 읽고 거리·타이밍을 재며 주도권을 탈환하는 정밀 60Hz 소울라이크 액션이다. **정밀 패링(`L`)**, **20프레임 가드 카운터(`J`)**, **기도·성술·비술(`Q`)**은 일반 공격의 대체물이 아니라 **황금 외피(`Veil`)를 파쇄해 기계 코어를 노출시키는 핵심 전술**이다. 모든 수치는 `src/data/progression/starting-classes.json`, `src/data/combat/weapons-and-rites.json`, `src/data/enemies/vertical-slice-enemies.json`에서 데이터 주도로 로드한다.
 
 ## 2. 입력 및 기본 동작
 
-| 동작 | 기본 입력 | 규칙 |
-|---|---|---|
-| 좌우 이동 | A / D 또는 스틱 | 지상 가속·감속 |
-| 점프 | Space / 남쪽 버튼 | 지상에서만 시작, 점프 버퍼 |
-| 약공격 | J / X | 빠른 시작·낮은 경직 |
-| 강공격 | K / Y | 느린 시작·높은 경직 |
-| 회피 | Shift / B | 방향 입력, 제한 무적 프레임 |
-| 패링 | L / LB | 짧은 준비 동작과 엄격한 판정 |
-| 신호 도구 | Q / RB | 간섭 자원 소비 |
-| 회복 | R / D-pad Up | 제한 횟수 또는 충전 |
-| 상호작용 | E / A | 문·장치·NPC |
-
-키는 재매핑 가능한 액션 이름으로 관리한다. 입력 코드를 플레이어 스크립트에 하드코딩하지 않는다.
+| 동작 | 논리 액션 | 기본 입력 | 규칙 |
+|---|---|---|---|
+| 좌우 이동 | `MoveLeft/Right` | `A / D` 또는 방향키 | 지상 가속·감속, 공중 제어 |
+| 점프 | `Jump` | `Space` / 남쪽 버튼 | 6f 코요테 타임, 8f 점프 버퍼, 최대 점프 고도 `144px` |
+| 약공격 / 가드 카운터 | `LightAttack` | `J` / X | 빠른 시작; 가드/패링 직후 20~24f 창 안이면 **가드 카운터** 발동 |
+| 강공격 | `HeavyAttack` | `K` / Y | 높은 체간·외피 파괴, 긴 경직 |
+| 회피 | `Dodge` | `Shift` / B | 방향 회피, 스태미나 `22`, 무적 `8f` (다이오드 장착 시 `+2f`) |
+| 정밀 패링 / 가드 | `Deflect` | `L` / LB | `5~6f` 정밀 패링 창(금사 도선 `+2f`), 이후 일반 가드(스태미나 `14`/타) |
+| 기도·성술·비술 | `RiteCast` | `Q` / RB | 신앙 공명(Interference) 소비 + 쿨다운 적용, 직업별 고유 6종 |
+| 회복 | `Heal` | `R` / D-pad Up | 접지 제단·릴레이 앵커에서 충전되는 제한 회복 성수(3회, +35 HP) |
+| 상호작용 | `Interact` | `E` / A | NPC, 접지 제단, 제단 단자, 승강기 레버, 문 |
+| 성좌의 회로 | `AstrolabeMenu` | `Tab` | 접지 제단에서 4×4 성좌의 회로 편집 |
+| 출신 전환 (Lab) | `ClassSwap` | `1 ~ 6` | Combat Lab / 허브 제단에서 6대 출신 직업 전환 |
 
 ## 3. 상태 머신
 
 Player states:
-- Idle, Run, Jump, Fall, Land
-- LightStartup, LightActive, LightRecovery
-- HeavyStartup, HeavyActive, HeavyRecovery
-- Dodge, DeflectStartup, DeflectActive, DeflectRecovery
-- SignalCast, Heal, Interact
-- Hitstun, Stagger, Death
+- `Idle`, `Run`, `Jump`, `Fall`, `Land`
+- `LightStartup`, `LightActive`, `LightRecovery`
+- `HeavyStartup`, `HeavyActive`, `HeavyRecovery`
+- `GuardCounterStartup`, `GuardCounterActive`, `GuardCounterRecovery`
+- `Dodge`, `DeflectActive`, `GuardHold`, `RiteCast`, `Heal`, `Interact`
+- `Hitstun`, `OverloadStun`, `Death`
 
-모든 전이는 명시적인 조건을 가진다. 공격 중 회피 캔슬·점프 캔슬은 무기 데이터가 허용하는 경우에만 가능하다. 상태가 불명확한 중첩 애니메이션을 허용하지 않는다.
+모든 전이는 명시적 조건과 8프레임 `InputBuffer`(`currentTick < expiresAtTick`)를 따른다.
 
 ## 4. 전투 시뮬레이션과 렌더링 분리
 
-- 렌더링은 화면 주사율에 맞춰 실행하되 전투 타임라인은 고정 60Hz 게임 틱을 기준으로 계산한다.
-- 공격 데이터는 `startupFrames`, `activeFrames`, `recoveryFrames`, `hitbox`를 가진다.
-- 애니메이션 길이와 피해 판정은 한 데이터 정의를 공유한다.
-- 프레임 드롭이 발생해도 피해 판정 창이 임의로 늘어나지 않도록 fixed-step accumulator를 사용한다.
-- 충돌 물리는 이동·지형 충돌을 위한 것이고, 전투 판정은 별도의 공격 볼륨 / 타깃 필터 로직으로 처리한다.
+- 렌더링은 모니터 주사율을 따르되 전투 타임라인·타이머·판정은 고정 **60Hz** accumulator(`16.667ms/tick`)로 계산한다.
+- 공격 데이터(`AttackTimeline.ts`)는 `startupFrames`, `activeFrames`, `recoveryFrames`와 피해·체간·외피·스태미나·간섭 값을 한 JSON 계약에서 공유한다.
+- 이동 충돌(`Arcade.Body`)과 전투 피격 판정(`HitResolver.ts`)을 엄격히 분리한다.
 
-초기 튜닝 가설(플레이 테스트 대상):
-- 시뮬레이션: 60Hz
-- 입력 버퍼: 6~8프레임
-- 회피 무적: 5~8프레임
-- 패링 유효 창: 5~6프레임
-- 약공격: 시작 7~9 / 활성 3~5 / 회복 12~18프레임
-- 강공격: 시작 16~22 / 활성 4~6 / 회복 22~30프레임
+### 6대 무기군 프레임·DPS 밸런스 기준 (`weapons-and-rites.json`)
+- **단검 (`curved_twin_daggers`, 60px):** 5/4/9f, 기본 Light DPS 50.0, **치명타(`1.6×`) 시 80.0 DPS** (경직·배후·위상 파쇄 적 특화).
+- **세검 (`astral_rapier`, 84px):** 6/4/11f, Light DPS 45.7; 천문 학자의 `veilBreakMultiplier: 1.35`는 **성술·강공격·패링**에만 적용해 약공격 연타 남용을 방지한다.
+- **장검 (`wayfarer_longsword`, 76px):** 8/4/14f, Light DPS 50.8, 표준 균형.
+- **철퇴 (`cathedral_mace`, 70px):** 9/4/15f, Light DPS 45.0, **최고 체간/초(`53.6/s`)**.
+- **미늘창 (`cathedral_halberd`, 102px):** 10/5/16f, Light DPS 50.3, 최장 리치.
+- **납갑 대검 (`leaden_greatsword`, 96px):** 15/6/24f, Light DPS 45.3, 단일 타격 최고 경직·체간(`36`), 최고 스태미나 소모(`22/36`).
 
-이 수치는 완성 밸런스가 아니다. 로그와 플레이테스트로 조정한다.
+## 5. 전투 자원 4종 (명확한 역할 분리)
 
-## 5. 자원
+- **HP:** 생존력 (`90 ~ 130`, 납갑 고행자 최고).
+- **Stamina (`StaminaSystem.ts`):** 공격·회피(`22`)·가드(`14`)에 소비. `36f` 지연 후 초당 `32` 회복(고갈 시 초당 `18`). 무한 회피와 대검 난사를 억제한다.
+- **신앙 공명 / 간섭 (`InterferenceCharge.ts`):**
+  - **Tier 0 표기:** `신앙 공명 (Faith Resonance)` / **Tier 2+ 표기:** `전자기 간섭 (Interference)`.
+  - **획득 원칙:** 일반 약공격은 매우 적게(`2~4`) 축적해 약공격 연타로 무한 치유나 자가 과부하가 일어나지 않도록 한다. 핵심 획득 수단은 **정밀 패링 성공(`+18`)**, **가드 카운터(`+8~12`)**, **강공격(`+5~8`)**이다.
+  - **과부하(Overload):** 상한 초과 시 `42f(0.7s)` 과부하 경직 + 최대 HP `15%` 자가 피해(`도기 절연석`으로 `0.4×` 경감).
+  - **패링 방전:** 공명이 `50%` 이상일 때 정밀 패링 성공 시 누적 에너지를 일괄 방전해 대형 체간·외피 피해를 가한다.
+- **적 외피(`Veil`) & 체간(`Posture`):**
+  - **체간(`Posture`):** 0 도달 시 짧은 경직·치명타 기회 부여(일반 적 및 보스 공통).
+  - **황금 외피(`VeilBreakSystem.ts`):** 0 도달 시 **3.0초(180f) `VEIL BROKEN`** 발동 — 황금빛 천사 외피가 유리처럼 산산이 흩어지며 흑철 기계 코어 노출, **모든 피해 `1.5×` 증폭**, 아우리엘의 경우 최초 발동 시 **성좌의 진단 Lv.2 자동 해금**! 회복 후 `4.0초(240f)` 간섭 저항 쿨다운이 적용된다.
 
-- HP: 생존력.
-- Stamina: 공격·회피·패링 시도에 소비. 무한 회피를 방지한다.
-- Interference: 정확한 패링, 센서 약점 공격, 특정 상호작용으로 축적한다.
-- Signal Cells: 강한 신호 도구에 사용하는 제한 충전량.
+## 6. 6대 고유 기도·성술·비술 (`weapons-and-rites.json`)
 
-## 6. Signal Interference 시스템
+모든 시전 기술은 `castFrames`, `recoveryFrames`, `cooldownFrames`, `rangePx`, `aoeRadiusPx`, `hpDamage`, `postureDamage`, `veilDamage`, `healHp`, `poiseFrames`, `tier0DescKo`, `tier2DescKo`를 가진다.
 
-### 원칙
-플레이어가 기계의 공격 신호나 센서 타이밍을 읽고 대응하면 간섭 에너지가 축적된다. 이 에너지는 기계의 명령 체계를 짧게 흔드는 데 사용한다.
+| ID | Tier 0 명칭 | 유형(`kind`) | 소모 / 쿨다운 | 전술 역할 |
+| :--- | :--- | :--- | :---: | :--- |
+| `rite_bell_pulse` | 종소리의 파동 | `pulse` | 30 / 180f | 근중거리(`140px`) 펄스, 아우리엘 P2 바닥 룬 전력선 차단 |
+| `rite_golden_mend` | 은총의 치유 | `heal` | 40 / 360f | HP `+32` 회복(6초 쿨다운으로 무한 치유 차단) |
+| `rite_starlight_lance` | 별빛의 창 | `projectile` | 30 / 210f | 원거리(`420px`) 투사체, 높은 외피 피해(`46`) |
+| `rite_veil_shatter` | 장막 파열 | `aoe_shatter` | 45 / 240f | 전방 광역(`145px / r120`) 대형 외피 파괴(`58`) |
+| `rite_iron_vow` | 철의 서약 | `poise_buff` | 25 / 420f | 3초(`180f`) 슈퍼아머(강인도) + HP `+15` + 방열 |
+| `rite_veil_step` | 성막의 틈 | `blink_slash` | 25 / 180f | 고속 도약 베기(`160px`), 사각 돌파·치명타 연계 |
 
-### 자원 획득
-- 정밀 패링 성공: 기본 획득.
-- 노출된 센서/유지보수 패널 공격: 추가 획득.
-- 보스의 특정 패턴을 환경 장치로 차단: 전술 보너스.
-- 일반 공격 반복: 간섭 자원을 거의 주지 않음.
+## 7. 적 상태 모델 (`vertical-slice-enemies.json`)
 
-### 초기 사용 능력
-1. **Pulse:** 짧은 범위의 신호 충격. 작은 기계의 공격 준비를 중단하거나 투사체를 비활성화한다.
-2. **Spoof:** 짧은 시간 표적 신호를 교란해 적의 시선을 다른 지점으로 유도한다.
-3. **Overclock:** 짧은 기간 무기 회복 또는 이동을 보조하지만 종료 후 짧은 과열 페널티가 있다.
+- **성벽의 돌눈 감시자 (`causeway_watcher`, HP 55 / Posture 40 / Veil 35):** 원거리 조준(`starlight_mark_bolt`, 패링·펄스 차단 가능), `Dormant → Scan → Alert → Telegraph → Attack → Recovery → VeilBroken → Disabled`.
+- **성당 수문 기사 (`cathedral_sentinel`, HP 95 / Posture 65 / Veil 50):** 근접 방패 후려치기 & 미늘창 내려찍기, 패링·가드 카운터 교본 역할.
 
-MVP는 Pulse 하나만 구현한다. Spoof와 Overclock은 밸런스 테스트 후 추가한다.
+## 8. 첫 보스 — 성문의 수호천사, 아우리엘 (`auriel_warden_04` / 본체 `WARDEN-04`)
 
-## 7. 기계 적 상태 모델
+- **스펙:** `HP 1100`, `Posture 180`, `Veil 100`, `VeilBroken 3.0s`, `Phase 2 @ 40% HP(440 HP)`, 저항 쿨다운 `4.0s`, 이동속도 `155 px/s`.
+- **페이즈 1 (`100% ~ 40%`):**
+  - `judgment_gate_slam` (성문의 심판 내려찍기, 패링 불가, 수직 예고 → 횡회피)
+  - `seraph_wing_sweep` (치천사의 날개 횡베기, 패링 가능 → 외피 대량 파쇄)
+  - `sanctified_thrust` (축성된 대창 찌르기, 패링·펄스 차단 가능)
+- **페이즈 2 (`40% 이하`):**
+  - `hallowed_rail_surge` (성당 바닥 룬 방전, `activeFrames: 90`, `tickIntervalFrames: 18`): 바닥 황동 도관에 순차적으로 전격 방전이 켜진다. **`rite_bell_pulse` 또는 공명 비술로 차단 시 `150f(2.5s)` 대형 경직 + 기계 코어 노출**.
+- **보상:** `relay_spool` (유리 수도원 교량 권한) + `record_current_packet_01` + `flag_auriel_defeated`.
 
-기본 상태:
-- Dormant
-- Scan
-- Alert
-- Telegraph
-- Attack
-- Recovery
-- Search
-- Desynchronised
-- Stagger
-- Disabled
+## 9. 피드백과 가독성
 
-적마다 목적이 있어야 한다. Surveyor는 탐지·추적, Custodian은 구역 방어, Retriever는 특정 부품 회수, WARDEN은 시설 접근 통제에 특화한다.
-
-## 8. 첫 보스 — WARDEN-04
-
-**과거 역할:** 통신·교통 시설 출입 통제 및 안전 검사 장치.
-
-**전투 목표:** 적의 광역 타격을 피하고, 패링 또는 신호 간섭으로 방어 루틴을 끊어 흉부 유지보수 포트를 노출시킨다.
-
-페이즈 1:
-- 세로 타격: 좁은 수직 예고, 좌우 이동으로 회피.
-- 전방 밀치기: 긴 사거리, 뒤로 회피하거나 패링.
-- 짧은 후속 타격: 첫 공격 회피 후 즉시 접근하지 않도록 학습.
-
-페이즈 2(체력 60% 가설):
-- 바닥 전력선 활성화. 안전한 바닥 구역이 순환한다.
-- 기계가 뒤쪽 센서 패널을 잠시 노출한다.
-- Pulse로 전력선 한 줄을 끊으면 접근 창을 얻는다.
-
-간섭 누적:
-- 일정 임계치에 도달하면 `Desynchronised` 상태가 되지만 보스가 긴 시간 무력화되지는 않는다.
-- 노출 창은 짧고 명확해야 한다.
-- 보상은 Relay Spool(케이블 고정·당기기 이동 부품)과 지름길 개방이다.
-
-## 9. 전투 데이터 예시
-
-```ts
-export interface AttackDefinition {
-  id: string;
-  startupFrames: number;
-  activeFrames: number;
-  recoveryFrames: number;
-  damage: number;
-  staminaCost: number;
-  postureDamage: number;
-  hitbox: { x: number; y: number; width: number; height: number };
-  cancelInto?: string[];
-}
-```
-
-무기별 공격 데이터는 JSON/TypeScript 객체로 저장하고, 전투 판정 코드는 데이터의 값을 실행한다. 전투 숫자를 바꿀 때 플레이어 핵심 로직을 수정할 필요가 없어야 한다.
-
-## 10. 피드백과 가독성
-
-- 공격 예고에는 실루엣·소리·빛 중 최소 두 가지 신호를 사용한다.
-- 패링 성공 시 짧은 hit-stop, 명확한 소리, 작은 화면 흔들림을 조합한다.
-- 화면 흔들림은 설정에서 강도를 낮추거나 끌 수 있게 한다.
-- 간섭 게이지와 적의 Desync 상태를 구분해서 표시한다.
-- 보스의 약점 노출은 색상뿐 아니라 형태·애니메이션으로도 구분한다.
-
-## 11. 밸런스 검증
-
-측정 항목: 패링 성공률, 회피 사용 빈도, 평균 보스 도전 횟수, 보스전 소요 시간, 플레이어 사망 위치, 공격 중복 적중률, 입력 누락, 프레임 드롭.
-
-테스트 원칙: 개발자의 숙련도만으로 밸런스를 결정하지 않는다. 처음 하는 사람과 액션 게임 경험자 모두에게 플레이테스트한다.
+- 모든 공격 예고는 실루엣·음향(`GothicAudioEngine`)·빛 중 최소 두 가지 채널을 동시 사용한다.
+- 패링 성공 시 짧은 `hit-stop(4~6f)`, 금속 공명음, 스파크 버스트; `Veil-Break` 시 `7f` 정지, 황금 유리 파편 폭발, 청록 코어 발광, 서보 감속음을 조합한다.
+- 화면 흔들림·플래시는 접근성 설정에서 경감/해제할 수 있다.

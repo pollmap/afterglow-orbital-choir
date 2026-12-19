@@ -2,7 +2,7 @@
   "schemaVersion": "4.0",
   "weapons": [
     {
-      "id": "longsword",
+      "id": "wayfarer_longsword",
       "mythName": "유랑 기사의 장검",
       "techName": "고탄소강 접지 장검 (Standard Blade)",
       "reachPx": 76,
@@ -12,33 +12,33 @@
         "recoveryFrames": 14,
         "damage": 22,
         "postureDamage": 18,
-        "veilDamage": 16,
+        "veilDamage": 12,
         "staminaCost": 13,
-        "interferenceGain": 8
+        "interferenceGain": 3
       },
       "heavyAttack": {
         "startupFrames": 17,
         "activeFrames": 5,
         "recoveryFrames": 23,
-        "damage": 40,
-        "postureDamage": 34,
-        "veilDamage": 28,
+        "damage": 41,
+        "postureDamage": 36,
+        "veilDamage": 24,
         "staminaCost": 26,
-        "interferenceGain": 13
+        "interferenceGain": 6
       },
       "guardCounter": {
         "startupFrames": 10,
         "activeFrames": 5,
-        "recoveryFrames": 18,
-        "damage": 36,
+        "recoveryFrames": 19,
+        "damage": 34,
         "postureDamage": 46,
-        "veilDamage": 42,
+        "veilDamage": 34,
         "staminaCost": 18,
-        "interferenceGain": 16
+        "interferenceGain": 10
       }
     },
     {
-      "id": "sanctified_mace",
+      "id": "cathedral_mace",
       "mythName": "성당 철퇴",
       "techName": "공명 황동 타격봉 (Resonant Mace)",
       "reachPx": 70,
@@ -46,31 +46,31 @@
         "startupFrames": 9,
         "activeFrames": 4,
         "recoveryFrames": 15,
-        "damage": 24,
-        "postureDamage": 24,
-        "veilDamage": 22,
+        "damage": 21,
+        "postureDamage": 25,
+        "veilDamage": 13,
         "staminaCost": 15,
-        "interferenceGain": 10
+        "interferenceGain": 3
       },
       "heavyAttack": {
         "startupFrames": 19,
         "activeFrames": 5,
         "recoveryFrames": 25,
-        "damage": 44,
-        "postureDamage": 42,
-        "veilDamage": 36,
+        "damage": 40,
+        "postureDamage": 45,
+        "veilDamage": 26,
         "staminaCost": 28,
-        "interferenceGain": 15
+        "interferenceGain": 7
       },
       "guardCounter": {
         "startupFrames": 11,
         "activeFrames": 5,
-        "recoveryFrames": 19,
-        "damage": 38,
+        "recoveryFrames": 20,
+        "damage": 34,
         "postureDamage": 54,
-        "veilDamage": 48,
+        "veilDamage": 38,
         "staminaCost": 20,
-        "interferenceGain": 18
+        "interferenceGain": 10
       }
     },
     {
@@ -82,31 +82,31 @@
         "startupFrames": 6,
         "activeFrames": 4,
         "recoveryFrames": 11,
-        "damage": 17,
+        "damage": 16,
         "postureDamage": 12,
-        "veilDamage": 26,
+        "veilDamage": 12,
         "staminaCost": 10,
-        "interferenceGain": 12
+        "interferenceGain": 3
       },
       "heavyAttack": {
         "startupFrames": 14,
         "activeFrames": 5,
         "recoveryFrames": 19,
-        "damage": 32,
+        "damage": 31,
         "postureDamage": 24,
-        "veilDamage": 44,
+        "veilDamage": 24,
         "staminaCost": 20,
-        "interferenceGain": 18
+        "interferenceGain": 6
       },
       "guardCounter": {
         "startupFrames": 8,
         "activeFrames": 4,
-        "recoveryFrames": 15,
-        "damage": 28,
-        "postureDamage": 34,
-        "veilDamage": 56,
-        "staminaCost": 14,
-        "interferenceGain": 20
+        "recoveryFrames": 16,
+        "damage": 26,
+        "postureDamage": 32,
+        "veilDamage": 32,
+        "staminaCost": 15,
+        "interferenceGain": 10
       }
     },
     {
@@ -118,31 +118,31 @@
         "startupFrames": 10,
         "activeFrames": 5,
         "recoveryFrames": 16,
-        "damage": 28,
-        "postureDamage": 24,
-        "veilDamage": 20,
+        "damage": 26,
+        "postureDamage": 23,
+        "veilDamage": 13,
         "staminaCost": 17,
-        "interferenceGain": 9
+        "interferenceGain": 3
       },
       "heavyAttack": {
         "startupFrames": 20,
         "activeFrames": 6,
         "recoveryFrames": 26,
-        "damage": 48,
-        "postureDamage": 44,
-        "veilDamage": 34,
+        "damage": 46,
+        "postureDamage": 42,
+        "veilDamage": 26,
         "staminaCost": 30,
-        "interferenceGain": 14
+        "interferenceGain": 7
       },
       "guardCounter": {
         "startupFrames": 11,
         "activeFrames": 5,
         "recoveryFrames": 20,
-        "damage": 42,
-        "postureDamage": 52,
-        "veilDamage": 44,
+        "damage": 37,
+        "postureDamage": 50,
+        "veilDamage": 36,
         "staminaCost": 21,
-        "interferenceGain": 17
+        "interferenceGain": 10
       }
     },
     {
@@ -151,34 +151,34 @@
       "techName": "고밀도 차폐 철근 대검 (Heavy Plate Blade)",
       "reachPx": 96,
       "lightAttack": {
-        "startupFrames": 13,
-        "activeFrames": 5,
-        "recoveryFrames": 20,
-        "damage": 36,
-        "postureDamage": 34,
-        "veilDamage": 24,
+        "startupFrames": 15,
+        "activeFrames": 6,
+        "recoveryFrames": 24,
+        "damage": 34,
+        "postureDamage": 36,
+        "veilDamage": 16,
         "staminaCost": 22,
-        "interferenceGain": 9
+        "interferenceGain": 4
       },
       "heavyAttack": {
-        "startupFrames": 23,
+        "startupFrames": 24,
         "activeFrames": 6,
-        "recoveryFrames": 29,
-        "damage": 60,
+        "recoveryFrames": 32,
+        "damage": 54,
         "postureDamage": 56,
-        "veilDamage": 40,
-        "staminaCost": 34,
-        "interferenceGain": 15
+        "veilDamage": 30,
+        "staminaCost": 36,
+        "interferenceGain": 8
       },
       "guardCounter": {
-        "startupFrames": 12,
+        "startupFrames": 14,
         "activeFrames": 6,
-        "recoveryFrames": 22,
-        "damage": 50,
-        "postureDamage": 64,
-        "veilDamage": 50,
-        "staminaCost": 24,
-        "interferenceGain": 18
+        "recoveryFrames": 24,
+        "damage": 44,
+        "postureDamage": 62,
+        "veilDamage": 38,
+        "staminaCost": 26,
+        "interferenceGain": 12
       }
     },
     {
@@ -192,29 +192,29 @@
         "recoveryFrames": 9,
         "damage": 15,
         "postureDamage": 10,
-        "veilDamage": 20,
+        "veilDamage": 10,
         "staminaCost": 9,
-        "interferenceGain": 14
+        "interferenceGain": 2
       },
       "heavyAttack": {
         "startupFrames": 12,
         "activeFrames": 5,
         "recoveryFrames": 17,
-        "damage": 29,
+        "damage": 30,
         "postureDamage": 22,
-        "veilDamage": 34,
+        "veilDamage": 20,
         "staminaCost": 18,
-        "interferenceGain": 20
+        "interferenceGain": 5
       },
       "guardCounter": {
         "startupFrames": 7,
         "activeFrames": 4,
-        "recoveryFrames": 13,
-        "damage": 26,
-        "postureDamage": 32,
-        "veilDamage": 46,
+        "recoveryFrames": 14,
+        "damage": 25,
+        "postureDamage": 30,
+        "veilDamage": 28,
         "staminaCost": 13,
-        "interferenceGain": 22
+        "interferenceGain": 8
       }
     }
   ],
@@ -222,52 +222,122 @@
     {
       "id": "rite_bell_pulse",
       "category": "miracle",
+      "kind": "pulse",
       "mythName": "종소리의 파동",
       "techName": "단거리 EMI 공명 펄스 (Pulse)",
       "interferenceCost": 30,
-      "veilDamage": 45,
-      "healAmount": 0,
-      "effect": "종탑의 울림 같은 파동을 방출해 적의 영창을 끊고 황금 외피(Veil)를 크게 균열낸다."
+      "castFrames": 10,
+      "recoveryFrames": 14,
+      "cooldownFrames": 180,
+      "rangePx": 140,
+      "aoeRadiusPx": 140,
+      "hpDamage": 18,
+      "postureDamage": 24,
+      "veilDamage": 40,
+      "healHp": 0,
+      "poiseFrames": 0,
+      "tier0DescKo": "종루의 울림을 본뜬 기도 파동을 사방으로 퍼뜨려 적의 영창을 끊고 황금 빛의 가호를 흔든다.",
+      "tier2DescKo": "단거리 전자기 공명 펄스를 방출해 적의 전력선 기동과 광학 외피 유지 회로를 강제로 교란한다."
     },
     {
       "id": "rite_golden_mend",
       "category": "miracle",
+      "kind": "heal",
       "mythName": "은총의 치유",
       "techName": "나노 의료 에어로졸 방출 (Mend Spray)",
-      "interferenceCost": 35,
+      "interferenceCost": 40,
+      "castFrames": 18,
+      "recoveryFrames": 20,
+      "cooldownFrames": 360,
+      "rangePx": 0,
+      "aoeRadiusPx": 64,
+      "hpDamage": 0,
+      "postureDamage": 0,
       "veilDamage": 0,
-      "healAmount": 35,
-      "effect": "따뜻한 황금 안개를 불러 체력을 35 회복한다. 대교구 사제들이 기적으로 여기는 치유술."
+      "healHp": 32,
+      "poiseFrames": 0,
+      "tier0DescKo": "따뜻한 황금 안개를 불러 상처를 아물게 한다. 대교구 사제들이 하늘의 은총이라 부르는 성가 치유술.",
+      "tier2DescKo": "향로 카트리지에 밀봉된 미세 의료 에어로졸을 분사해 조직 손상을 응급 봉합한다. 재충전에 6초가 필요하다."
     },
     {
       "id": "rite_starlight_lance",
       "category": "astral_art",
-      "mythName": "성광의 창",
+      "kind": "projectile",
+      "mythName": "별빛의 창",
       "techName": "지향성 광학 간섭 빔 (Refracted Lance)",
       "interferenceCost": 30,
-      "veilDamage": 55,
-      "healAmount": 0,
-      "effect": "성좌의의 렌즈로 빛을 모아 전방에 은빛 창을 쏜다. 원거리에서 보스의 환영 외피를 찢는 데 특화."
+      "castFrames": 12,
+      "recoveryFrames": 16,
+      "cooldownFrames": 210,
+      "rangePx": 420,
+      "aoeRadiusPx": 0,
+      "hpDamage": 28,
+      "postureDamage": 16,
+      "veilDamage": 46,
+      "healHp": 0,
+      "poiseFrames": 0,
+      "tier0DescKo": "황동 성좌의의 연마 렌즈로 별빛을 모아 전방에 날카로운 은빛 창을 쏘아 보낸다.",
+      "tier2DescKo": "집속 렌즈로 고출력 간섭 광선을 사출해 원거리 표적의 광학 투영 외피를 정밀 관통한다."
     },
     {
       "id": "rite_veil_shatter",
       "category": "forbidden_rite",
-      "mythName": "베일 파쇄",
+      "kind": "aoe_shatter",
+      "mythName": "장막 파열",
       "techName": "고출력 광대역 위상 붕괴파 (Veil-Break Burst)",
       "interferenceCost": 45,
-      "veilDamage": 85,
-      "healAmount": 0,
-      "effect": "축적된 간섭을 한꺼번에 터뜨려 주변 적의 신성 홀로그램 외피를 즉시 벗겨내고 기계 본체를 노출시킨다."
+      "castFrames": 14,
+      "recoveryFrames": 18,
+      "cooldownFrames": 240,
+      "rangePx": 145,
+      "aoeRadiusPx": 120,
+      "hpDamage": 22,
+      "postureDamage": 30,
+      "veilDamage": 58,
+      "healHp": 0,
+      "poiseFrames": 0,
+      "tier0DescKo": "압수한 이단의 밀언을 읊어 축적된 공명을 전방에 터뜨린다. 눈부신 광채의 가면을 산산이 깨뜨리는 금단의 비술.",
+      "tier2DescKo": "광대역 위상 붕괴파를 방출해 근중거리 적의 성층권·국소 홀로그램 투영막을 강제로 찢어낸다."
     },
     {
       "id": "rite_iron_vow",
       "category": "forbidden_rite",
+      "kind": "poise_buff",
       "mythName": "철의 서약",
       "techName": "긴급 접지 방열 프로토콜 (Ground Vent)",
       "interferenceCost": 25,
-      "veilDamage": 20,
-      "healAmount": 15,
-      "effect": "몸에 쌓인 과부하를 땅으로 흘려보내며 짧은 강인도와 소량의 체력을 얻는다."
+      "castFrames": 12,
+      "recoveryFrames": 14,
+      "cooldownFrames": 420,
+      "rangePx": 0,
+      "aoeRadiusPx": 80,
+      "hpDamage": 0,
+      "postureDamage": 12,
+      "veilDamage": 18,
+      "healHp": 15,
+      "poiseFrames": 180,
+      "tier0DescKo": "납갑과 검신을 땅에 꽂아 몸에 엉킨 열기를 흘려보낸다. 잠시 동안 적의 타격에도 흔들리지 않는 고행의 강인도를 얻는다.",
+      "tier2DescKo": "축적된 과전류를 지면으로 긴급 방열하며 외골격 경직 억제(3초)와 국소 생체 보정을 동시에 실행한다."
+    },
+    {
+      "id": "rite_veil_step",
+      "category": "forbidden_rite",
+      "kind": "blink_slash",
+      "mythName": "성막의 틈",
+      "techName": "위상 간섭 고속 도약 베기 (Veil Step)",
+      "interferenceCost": 25,
+      "castFrames": 5,
+      "recoveryFrames": 10,
+      "cooldownFrames": 180,
+      "rangePx": 160,
+      "aoeRadiusPx": 48,
+      "hpDamage": 30,
+      "postureDamage": 22,
+      "veilDamage": 36,
+      "healHp": 0,
+      "poiseFrames": 0,
+      "tier0DescKo": "성당의 그림자 사이로 낮게 미끄러져 적의 사각을 베고 지나간다. 빛의 갑주 이음새를 찌르는 파문자의 비기.",
+      "tier2DescKo": "국소 센서 추적 주기의 사각을 노려 고속 돌진 베기를 가하며 광학 외피의 동기화를 어긋나게 만든다."
     }
   ]
 }

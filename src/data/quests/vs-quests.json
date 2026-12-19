@@ -1,0 +1,143 @@
+{
+  "schemaVersion": "4.0",
+  "worldFlags": [
+    "flag_spoke_marcus_intro",
+    "flag_s01_tablet_found",
+    "flag_tier1_lens_unlocked",
+    "flag_first_veil_break",
+    "flag_auriel_defeated",
+    "flag_relay_spool_acquired",
+    "flag_l07_choice_made",
+    "flag_z1_lift_unlocked",
+    "flag_z2_drain_sluice_open",
+    "flag_z4_belltower_ladder_kicked",
+    "flag_charter_mandates_ready"
+  ],
+  "diegeticTierProgression": [
+    {
+      "tier": 0,
+      "unlockCondition": "initial",
+      "requiredFlag": null,
+      "summaryKo": "대교구 경전 명칭으로 세계를 읽는 초기 상태 (순수 중세 고딕 양피지 UI)."
+    },
+    {
+      "tier": 1,
+      "unlockCondition": "deliver_s01_tablet_to_lina",
+      "requiredFlag": "flag_tier1_lens_unlocked",
+      "summaryKo": "S01 성벽 하부 배수로의 금지된 모래 석판을 H01 리나에게 전달해 광학 렌즈 장착."
+    },
+    {
+      "tier": 2,
+      "unlockCondition": "first_auriel_veil_break",
+      "requiredFlag": "flag_first_veil_break",
+      "summaryKo": "B01에서 아우리엘의 황금 외피를 최초로 파쇄하는 순간 자동 해금 (청록 텔레메트리 UI 전환)."
+    },
+    {
+      "tier": 3,
+      "unlockCondition": "l07_control_altar_choice",
+      "requiredFlag": "flag_l07_choice_made",
+      "summaryKo": "아우리엘 격파 후 L07 성문 내실 제단에서 사흘 전 명령을 복호화하며 영구 해금."
+    }
+  ],
+  "quests": [
+    {
+      "id": "q_bell_that_answered",
+      "kind": "main",
+      "titleKo": "종이 응답한 밤",
+      "summaryKo": "종루 마을의 경보 종을 울린 원인을 쫓아 외곽 성벽로의 대성문을 지키던 수호천사 아우리엘과 내실 제단의 비밀을 밝힌다.",
+      "stages": [
+        {
+          "stageId": "s0_speak_marcus",
+          "objectiveKo": "종루 마을(H01)에서 종지기 수도사 마르쿠스와 대화하고 동쪽 외곽 성벽로로 향하라.",
+          "completionFlag": "flag_spoke_marcus_intro",
+          "targetRoomId": "H01_BELLWETHER_HUB"
+        },
+        {
+          "stageId": "s1_reach_altar",
+          "objectiveKo": "외곽 성벽로(L01~L03)의 돌눈 감시자와 수문 기사를 돌파해 접지 제단(L04)에 도달하라.",
+          "completionFlag": null,
+          "targetRoomId": "L04_GROUNDING_STATION"
+        },
+        {
+          "stageId": "s2_defeat_auriel",
+          "objectiveKo": "성문 앞 안뜰(L05)을 지나 대성문 안뜰(B01)의 수호천사 아우리엘을 격파하라.",
+          "completionFlag": "flag_auriel_defeated",
+          "targetRoomId": "B01_WARDEN_ARENA",
+          "rewards": [
+            "relay_spool",
+            "record_current_packet_01"
+          ]
+        },
+        {
+          "stageId": "s3_l07_choice",
+          "objectiveKo": "성문 내실 제단(L07)의 최근 명령을 복호화하고 봉인 또는 복원을 선택하라.",
+          "completionFlag": "flag_l07_choice_made",
+          "targetRoomId": "L07_RELAY_CONTROL"
+        },
+        {
+          "stageId": "s4_return_lift",
+          "objectiveKo": "화물 승강 수직갱(L08)을 타고 L04 접지 제단과 H01 종루 마을로 귀환하라.",
+          "completionFlag": "flag_z1_lift_unlocked",
+          "targetRoomId": "L08_SHORTCUT_LIFT"
+        }
+      ],
+      "branchChoices": {
+        "seal": {
+          "setsFlags": [
+            "flag_l07_choice_made",
+            "flag_z1_lift_unlocked"
+          ],
+          "unlocksAstrolabeTier": 3,
+          "skyHeatDelta": -15,
+          "resultingSkyStage": "grace",
+          "factionAffinityDeltas": {
+            "ash_friars": 20,
+            "see_of_the_choir": 15,
+            "glasswrights": -5,
+            "the_unbound": -15
+          }
+        },
+        "restore": {
+          "setsFlags": [
+            "flag_l07_choice_made",
+            "flag_z1_lift_unlocked"
+          ],
+          "unlocksAstrolabeTier": 3,
+          "skyHeatDelta": 45,
+          "resultingSkyStage": "gaze",
+          "factionAffinityDeltas": {
+            "glasswrights": 20,
+            "the_unbound": 20,
+            "ash_friars": -10,
+            "see_of_the_choir": -20
+          }
+        }
+      }
+    },
+    {
+      "id": "q_forbidden_tablet",
+      "kind": "side",
+      "titleKo": "갈아 만든 유리 너머",
+      "summaryKo": "성벽 하부 배수로(S01)에서 대교구가 금지한 검은 모래 석판을 회수해 종루 마을의 렌즈공 리나에게 전달한다.",
+      "stages": [
+        {
+          "stageId": "t0_find_tablet",
+          "objectiveKo": "L02 외곽 성벽로 바닥 철창 아래 S01 성벽 하부 배수로에서 검은 모래 석판을 찾아라.",
+          "completionFlag": "flag_s01_tablet_found",
+          "targetRoomId": "S01_SERVICE_TUNNEL"
+        },
+        {
+          "stageId": "t1_deliver_lina",
+          "objectiveKo": "H01 종루 마을의 수석 렌즈공 리나에게 석판을 전달해 성좌의 진단 Lv.1을 해금하라.",
+          "completionFlag": "flag_tier1_lens_unlocked",
+          "targetRoomId": "H01_BELLWETHER_HUB",
+          "unlocksAstrolabeTier": 1,
+          "factionAffinityDeltas": {
+            "glasswrights": 15,
+            "see_of_the_choir": -5
+          }
+        }
+      ]
+    }
+  ]
+}

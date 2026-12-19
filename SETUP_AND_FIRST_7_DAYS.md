@@ -1,27 +1,31 @@
-# Setup & First 7 Days — V3.2 FINAL (Antigravity + Phaser 4.3)
+# Setup & First 7 Days — V4.0 GILDED ENCLOSURE FINAL (Antigravity + Phaser 4.3)
 
 ## Prerequisites
-- Node.js 22.12+ (LTS)
+- Node.js `22.20+` (LTS — pinned in `.nvmrc` and `package.json`)
 - Git
-- Google Antigravity desktop / CLI
-- Optional: Tiled map editor (for Day 4+ room authoring)
+- Google Antigravity desktop / CLI (activate Workspace **Trust** so `.agents/` rules & agents load)
 
-## 3-Minute Local Setup (Run on your laptop first)
+## 3-Minute Local Setup
 
-```bash
-git init && git add -A && git commit -m "chore: init AFTERGLOW V3.2 final"
-npm install
-npx skills add phaser.io --skill '*' -y
-npx playwright install chromium
-npm run qa
-npm run build
-npm run test:e2e
+### Windows PowerShell 5.1 (`;` separator, never `&&`)
+```powershell
+npm install; npx skills add phaser.io -a antigravity --skill phaser4-core scenes physics-arcade tilemaps cameras input-keyboard-mouse-touch animations lighting filters-and-postfx audio-and-sound v3-to-v4-migration -y; npx playwright install chromium
+npm run qa; npm run build; npm run test:e2e
 npm run dev
 ```
 
-## Day-by-Day Restartable Milestones
-- **Day 1 (Baseline Audit & Skills):** Verify `npm run qa` (5 unit suites), Phaser 4 official skills (`phaser4-core`), and V3.2 Combat Lab in browser.
-- **Day 2 (PlayerController Extraction):** Move `CombatLabScene` player logic into `src/gameplay/player/PlayerController.ts` backed by `InputBuffer`, `AttackTimeline`, and `InterferenceCharge`.
-- **Day 3 (Enemies & MORA Circuit UI):** Implement `Surveyor` and `Custodian` from `src/data/enemies/vertical-slice-enemies.json`, plus `Tab` 4×4 MORA Circuit HTML overlay wired to `MoraCircuitSolver.ts`.
-- **Day 4 (WARDEN-04 & DS1 Vertical Loop):** Implement 2-phase `WARDEN-04` + floor power-rail Pulse counterplay + `Relay Anchor`, and connect `H01 <-> L01..L05 <-> B01 <-> L07 <-> L08 (2-stop lift -> L04 & H01)`.
-- **Day 5 (MORA Tier UI, 2.5D Parallax & QA Sign-off):** Wire `M/F1` MORA diagnostic reframing, add parallax/lighting depth pass, run independent `qa-auditor` browser playtest at `1280x720` and `1920x1080`, and record evidence in `reports/`.
+### Bash / macOS / Linux
+```bash
+npm install
+npx skills add phaser.io -a antigravity --skill phaser4-core scenes physics-arcade tilemaps cameras input-keyboard-mouse-touch animations lighting filters-and-postfx audio-and-sound v3-to-v4-migration -y
+npx playwright install chromium
+npm run qa && npm run build && npm run test:e2e
+npm run dev
+```
+
+## Milestone-by-Milestone Restartable Roadmap (M1 – M5)
+- **M1 (Workspace Bootstrap & QA Hardening):** Clean workspace extraction, `scripts/qa_gate.mjs` strict AST/boundary/PNG/frontmatter gate, 11 selective Phaser 4.3 official skills, `.agents/` YAML frontmatter, green baseline (`npm run qa`, `build`, `test:e2e`).
+- **M2 (V4.0 SSOT Data, Pure Domain & Gothic Visual/Audio Pipeline):** Rebalanced 9 JSON contracts (`starting-classes`, `weapons-and-rites`, `vertical-slice-enemies`, `astrolabe-diagnostic-tiers`, `astrolabe-circuit-nodes`, `world-graph`, `human-factions`, `vs-dialogues`, `vs-quests`), 10 pure domain modules + unit tests, procedural `32×32` Gothic tileset/normal-map generator (`scripts/generate_assets.mjs`), 5-layer 2.5D parallax & `Lights2D`, articulated 6-class & dual-layer Auriel rigs, procedural Web Audio `GothicAudioEngine`, `SaveRepository`.
+- **M3 (10-Room Vertical Slice & Boss Loop):** `TitleScene` (6 classes), `WorldScene` loading 10 Tiled JSON maps (`H01`, `L01..L05`, `S01`, `B01`, `L07`, `L08` 2-stop vertical shaft), `PlayerController`, `Watcher`/`Sentinel`/2-phase `Auriel (WARDEN-04)` w/ `Veil-Break` & `Relay Anchor`, NPC dialogues (`마르쿠스`, `리나`, `카시안`), diegetic Tier `0→1→2→3` unlock loop, `L07` choice (`seal` vs `restore`) wired to `SkyAlert`.
+- **M4 (Dual-Theme Diegetic UI & Astrolabe Circuit):** Tier 0 `gothic_parchment` ↔ Tier 2/3 `telemetry_cyan` HUD, bottom-center Souls boss bar, 4×4 Astrolabe Circuit modal (`wireBudgetInitial: 6`, 3 VS relics), Pause/Codex/Death loop.
+- **M5 (Independent QA Sign-Off):** Full `npm run qa`, `npm run build`, `npm run test:e2e`, and independent browser playtest at `1280×720` and `1920×1080` with 0 console errors and screenshots in `reports/`.
