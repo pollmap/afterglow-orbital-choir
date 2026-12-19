@@ -2,6 +2,8 @@ import Phaser from 'phaser';
 import './style.css';
 import { CombatLabScene } from './scenes/CombatLabScene';
 
+const debugPhysics = new URLSearchParams(window.location.search).get('debug') === '1';
+
 const config: Phaser.Types.Core.GameConfig = {
   type: Phaser.AUTO,
   parent: 'game',
@@ -21,7 +23,7 @@ const config: Phaser.Types.Core.GameConfig = {
     default: 'arcade',
     arcade: {
       gravity: { x: 0, y: 1250 },
-      debug: true,
+      debug: debugPhysics,
       fixedStep: true,
       fps: 60,
     },
@@ -29,4 +31,8 @@ const config: Phaser.Types.Core.GameConfig = {
   scene: [CombatLabScene],
 };
 
-new Phaser.Game(config);
+const game = new Phaser.Game(config);
+
+import.meta.hot?.dispose(() => {
+  game.destroy(true);
+});

@@ -1,3 +1,9 @@
+---
+trigger: glob
+globs: "**/src/scenes/**/*.ts, **/src/gameplay/**/*.ts, **/src/main.ts"
+description: Phaser 4.3.0 API rules, thin scenes, Arcade Physics boundaries, and Tiled JSON map compatibility.
+---
+
 # Phaser 4 Rules
 
 - Phaser 4.3.0 is pinned for the prototype.

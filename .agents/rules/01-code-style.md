@@ -1,3 +1,8 @@
+---
+trigger: always_on
+description: Strict TypeScript, modular architecture, pure domain isolation, and stable ID conventions for AFTERGLOW V4.0.
+---
+
 # Code Style and Architecture
 
 - TypeScript strict mode; avoid `any` unless an external API forces it and the boundary is documented.

@@ -2,26 +2,39 @@
 /**
  * AFTERGLOW: ORBITAL CHOIR V4.0 FINAL — Deterministic QA Gate
  * Checks:
- *  1) UTF-8 without BOM across src/, tests/, docs/, prompts/, .agents/
- *  2) Pure domain boundary: NO Phaser / Three / DOM APIs inside src/domain/
- *  3) JSON data integrity across src/data/**/*.json (expects >=7 files)
- *  4) 6-agent Antigravity roster & V4.0 canon art presence
- *  5) TypeScript strict check + Vitest 8-suite unit check (if node_modules exists)
+ *  1) UTF-8 without BOM across root configs/scripts and src/, tests/, docs/, prompts/, .agents/, public/maps/
+ *  2) Pure domain boundary: NO Phaser / Three / DOM / browser globals inside src/domain/
+ *  3) Phaser 4.3 hygiene: NO deprecated Phaser 3 APIs inside src/scenes/ or src/gameplay/
+ *  4) JSON data integrity across src/data/ JSON contracts (expects >=7 files with schemaVersion)
+ *  5) Antigravity .agents/ roster + YAML frontmatter validation (rules, agents, skills)
+ *  6) V4.0 canon art presence + genuine PNG magic bytes (89 50 4E 47 0D 0A 1A 0A)
+ *  7) TypeScript strict check + Vitest unit suite (fails if node_modules missing unless --offline)
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
 
 const ROOT = process.cwd();
+const ALLOW_OFFLINE = process.argv.includes('--offline');
 let failures = 0;
 
 function fail(msg) {
   console.error(`[QA FAIL] ${msg}`);
   failures += 1;
 }
+
 function pass(msg) {
   console.log(`[QA OK]   ${msg}`);
 }
+
+function runSection(label, fn) {
+  const before = failures;
+  const detail = fn();
+  if (failures === before) {
+    pass(typeof detail === 'string' && detail.length > 0 ? detail : label);
+  }
+}
+
 function walk(dir, out = []) {
   if (!fs.existsSync(dir)) return out;
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -32,92 +45,218 @@ function walk(dir, out = []) {
   return out;
 }
 
-// 1. UTF-8 BOM check
-for (const folder of ['src', 'tests', 'docs', 'prompts', '.agents']) {
-  for (const file of walk(path.join(ROOT, folder))) {
+function parseFrontmatter(text) {
+  const match = text.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+  return match ? match[1] : null;
+}
+
+// 1. UTF-8 BOM check (root config/entry files + key directories)
+runSection('UTF-8 (no BOM) scan passed', () => {
+  const rootFiles = [
+    'package.json',
+    'tsconfig.json',
+    'vite.config.ts',
+    'vitest.config.ts',
+    'playwright.config.ts',
+    'index.html',
+    'AGENTS.md',
+    '.nvmrc',
+    '.gitignore',
+  ]
+    .map((f) => path.join(ROOT, f))
+    .filter((f) => fs.existsSync(f));
+
+  const dirFiles = ['src', 'tests', 'docs', 'prompts', '.agents', 'scripts', 'public/maps'].flatMap((folder) =>
+    walk(path.join(ROOT, folder)),
+  );
+
+  const allFiles = [...new Set([...rootFiles, ...dirFiles])];
+  for (const file of allFiles) {
     const buf = fs.readFileSync(file);
     if (buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf) {
       fail(`UTF-8 BOM detected: ${path.relative(ROOT, file)}`);
     }
   }
+  return `UTF-8 (no BOM) scan passed (${allFiles.length} files)`;
+});
+
+function stripComments(source) {
+  return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\])\/\/.*$/gm, '$1');
 }
-pass('UTF-8 (no BOM) scan completed');
 
 // 2. Pure domain boundary check
-const forbidden = [
-  /from\s+['"]phaser['"]/,
-  /from\s+['"]three['"]/,
-  /document\.(getElementById|querySelector|createElement|body|documentElement)/,
-  /window\.(addEventListener|removeEventListener|document|location|innerWidth|innerHeight|requestAnimationFrame)/,
-];
-for (const file of walk(path.join(ROOT, 'src/domain'))) {
-  if (!file.endsWith('.ts')) continue;
-  const text = fs.readFileSync(file, 'utf8');
-  for (const pat of forbidden) {
-    if (pat.test(text)) {
-      fail(`Domain boundary violation (${pat}) in ${path.relative(ROOT, file)}`);
+runSection('Pure domain boundary check passed', () => {
+  const domainDir = path.join(ROOT, 'src/domain');
+  const domainFiles = walk(domainDir).filter((f) => f.endsWith('.ts'));
+  if (domainFiles.length === 0) {
+    fail('No TypeScript modules found under src/domain/');
+    return;
+  }
+  const forbidden = [
+    /['"](?:phaser|three)(?:\/[^'"]*)?['"]/,
+    /\bPhaser\./,
+    /\bdocument\s*\.\s*[A-Za-z_$]/,
+    /\bwindow\s*\.\s*(?:addEventListener|removeEventListener|document|location|history|navigator|localStorage|sessionStorage|indexedDB|innerWidth|innerHeight|outerWidth|outerHeight|devicePixelRatio|requestAnimationFrame|cancelAnimationFrame|setTimeout|setInterval|performance|fetch|alert|confirm|prompt|open|close|dispatchEvent|AudioContext|matchMedia|getComputedStyle|scrollTo)\b/,
+    /\bglobalThis\b/,
+    /\bHTMLElement\b/,
+    /\bHTMLCanvasElement\b/,
+    /\bAudioContext\b/,
+    /\b(?:localStorage|sessionStorage|indexedDB)\b/,
+  ];
+  for (const file of domainFiles) {
+    const text = stripComments(fs.readFileSync(file, 'utf8'));
+    for (const pat of forbidden) {
+      if (pat.test(text)) {
+        fail(`Domain boundary violation (${pat}) in ${path.relative(ROOT, file)}`);
+      }
     }
   }
-}
-pass('Pure domain boundary check passed (src/domain has zero Phaser/DOM deps)');
+  return `Pure domain boundary passed (${domainFiles.length} modules, 0 Phaser/DOM deps)`;
+});
 
-// 3. JSON data parse check
-const jsonFiles = walk(path.join(ROOT, 'src/data')).filter((f) => f.endsWith('.json'));
-if (jsonFiles.length < 7) {
-  fail(`Expected at least 7 data JSON files in src/data, found ${jsonFiles.length}`);
-}
-for (const jf of jsonFiles) {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(jf, 'utf8'));
-    if (!parsed.schemaVersion) fail(`Missing schemaVersion in ${path.relative(ROOT, jf)}`);
-  } catch (err) {
-    fail(`Invalid JSON in ${path.relative(ROOT, jf)}: ${err.message}`);
+// 3. Phaser 3 deprecated API guard in src/scenes/ and src/gameplay/
+runSection('Phaser 4.3 API hygiene check passed', () => {
+  const phaserFiles = ['src/scenes', 'src/gameplay']
+    .flatMap((dir) => walk(path.join(ROOT, dir)))
+    .filter((f) => f.endsWith('.ts'));
+  const bannedV3 = [
+    /\.setPipeline\(/,
+    /\.preFX\b/,
+    /\.postFX\b/,
+    /\.setTintFill\(/,
+    /\bBitmapMask\b/,
+    /Geom\.Point\b/,
+    /Math\.PI2\b/,
+    /tweens\.timeline\(/,
+  ];
+  for (const file of phaserFiles) {
+    const text = stripComments(fs.readFileSync(file, 'utf8'));
+    for (const pat of bannedV3) {
+      if (pat.test(text)) {
+        fail(`Deprecated Phaser 3 API (${pat}) in ${path.relative(ROOT, file)}`);
+      }
+    }
   }
-}
-pass(`Validated ${jsonFiles.length} JSON data contracts in src/data`);
+  return `Phaser 4.3 API hygiene passed (${phaserFiles.length} scene/gameplay files)`;
+});
 
-// 4. 6-agent roster & V4 art check
-const requiredAgents = [
-  'orchestrator.md',
-  'combat-engineer.md',
-  'level-designer.md',
-  'narrative-designer.md',
-  'visual-engineer.md',
-  'qa-auditor.md',
-];
-for (const agentFile of requiredAgents) {
-  if (!fs.existsSync(path.join(ROOT, '.agents/agents', agentFile))) {
-    fail(`Missing agent definition: .agents/agents/${agentFile}`);
+// 4. JSON data parse & schemaVersion check
+runSection('JSON data contracts passed', () => {
+  const jsonFiles = walk(path.join(ROOT, 'src/data')).filter((f) => f.endsWith('.json'));
+  if (jsonFiles.length < 7) {
+    fail(`Expected at least 7 data JSON files in src/data, found ${jsonFiles.length}`);
   }
-}
-const v4Arts = walk(path.join(ROOT, 'art/v4_canon')).filter((f) => f.endsWith('.png'));
-if (v4Arts.length < 7) {
-  fail(`Expected at least 7 V4 canon artworks in art/v4_canon/, found ${v4Arts.length}`);
-}
-pass(`6-agent roster & ${v4Arts.length} V4 canon artworks verified`);
+  for (const jf of jsonFiles) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(jf, 'utf8'));
+      if (!parsed.schemaVersion) {
+        fail(`Missing schemaVersion in ${path.relative(ROOT, jf)}`);
+      }
+    } catch (err) {
+      fail(`Invalid JSON in ${path.relative(ROOT, jf)}: ${err.message}`);
+    }
+  }
+  return `Validated ${jsonFiles.length} JSON data contracts in src/data`;
+});
 
-// 5. Typecheck & Vitest
+// 5. Antigravity .agents/ roster & YAML frontmatter validation
+runSection('Antigravity .agents/ frontmatter & 6-agent roster verified', () => {
+  const requiredAgents = [
+    'orchestrator.md',
+    'combat-engineer.md',
+    'level-designer.md',
+    'narrative-designer.md',
+    'visual-engineer.md',
+    'qa-auditor.md',
+  ];
+  for (const agentFile of requiredAgents) {
+    const full = path.join(ROOT, '.agents/agents', agentFile);
+    if (!fs.existsSync(full)) {
+      fail(`Missing agent definition: .agents/agents/${agentFile}`);
+      continue;
+    }
+    const fm = parseFrontmatter(fs.readFileSync(full, 'utf8'));
+    if (!fm) {
+      fail(`Missing YAML frontmatter in .agents/agents/${agentFile}`);
+      continue;
+    }
+    for (const key of ['name:', 'description:', 'subagent:']) {
+      if (!new RegExp(`^${key}`, 'm').test(fm)) {
+        fail(`Missing '${key}' in frontmatter of .agents/agents/${agentFile}`);
+      }
+    }
+  }
+
+  const ruleFiles = walk(path.join(ROOT, '.agents/rules')).filter((f) => f.endsWith('.md'));
+  if (ruleFiles.length === 0) {
+    fail('No rule files found under .agents/rules/');
+  }
+  for (const rf of ruleFiles) {
+    const rel = path.relative(ROOT, rf);
+    const fm = parseFrontmatter(fs.readFileSync(rf, 'utf8'));
+    if (!fm) {
+      fail(`Missing YAML frontmatter in ${rel}`);
+      continue;
+    }
+    const trigMatch = fm.match(/^trigger:\s*(\S+)/m);
+    if (!trigMatch || !['always_on', 'model_decision', 'glob', 'manual'].includes(trigMatch[1])) {
+      fail(`Missing or invalid 'trigger:' in ${rel}`);
+    } else if (trigMatch[1] === 'glob' && !/^globs?:/m.test(fm)) {
+      fail(`Rule with trigger: glob is missing 'globs:' in ${rel}`);
+    }
+  }
+
+  const skillFiles = walk(path.join(ROOT, '.agents/skills')).filter((f) => path.basename(f) === 'SKILL.md');
+  for (const sf of skillFiles) {
+    const rel = path.relative(ROOT, sf);
+    const fm = parseFrontmatter(fs.readFileSync(sf, 'utf8'));
+    if (!fm || !/^name:/m.test(fm) || !/^description:/m.test(fm)) {
+      fail(`Invalid SKILL.md frontmatter in ${rel}`);
+    }
+  }
+  return `Verified 6 agents, ${ruleFiles.length} rules, and ${skillFiles.length} skills frontmatter`;
+});
+
+// 6. V4 canon art genuine PNG magic bytes & non-empty check
+runSection('V4 canon artworks verified as genuine PNGs', () => {
+  const pngMagic = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const v4Arts = walk(path.join(ROOT, 'art/v4_canon')).filter((f) => f.endsWith('.png'));
+  if (v4Arts.length < 7) {
+    fail(`Expected at least 7 V4 canon artworks in art/v4_canon/, found ${v4Arts.length}`);
+  }
+  for (const art of v4Arts) {
+    const buf = fs.readFileSync(art);
+    if (buf.length < 8 || !buf.subarray(0, 8).equals(pngMagic)) {
+      fail(`Invalid or non-PNG file (bad magic bytes): ${path.relative(ROOT, art)}`);
+    }
+  }
+  return `Verified ${v4Arts.length} genuine PNG artworks in art/v4_canon/`;
+});
+
+// 7. Typecheck & Vitest
 if (fs.existsSync(path.join(ROOT, 'node_modules'))) {
-  try {
-    execSync('npm run typecheck', { stdio: 'inherit' });
-    pass('TypeScript typecheck passed');
-  } catch {
-    fail('TypeScript typecheck failed');
-  }
-  try {
-    execSync('npm test', { stdio: 'inherit' });
-    pass('Vitest unit suite passed');
-  } catch {
-    fail('Vitest unit suite failed');
-  }
+  runSection('TypeScript typecheck passed', () => {
+    try {
+      execSync('npm run typecheck', { stdio: 'inherit', cwd: ROOT });
+    } catch {
+      fail('TypeScript typecheck failed');
+    }
+  });
+  runSection('Vitest unit suite passed', () => {
+    try {
+      execSync('npm test', { stdio: 'inherit', cwd: ROOT });
+    } catch {
+      fail('Vitest unit suite failed');
+    }
+  });
+} else if (ALLOW_OFFLINE) {
+  console.log('[QA WARN] --offline enabled: skipping typecheck & vitest (node_modules missing).');
 } else {
-  console.log('[QA WARN] node_modules not installed yet. Run `npm install` to enable typecheck & vitest.');
+  fail('node_modules not installed. Run `npm install` (or pass `--offline` to skip typecheck & vitest).');
 }
 
 if (failures > 0) {
-  console.error(`
-QA GATE FAILED with ${failures} issue(s).`);
+  console.error(`\nQA GATE FAILED with ${failures} issue(s).`);
   process.exit(1);
 }
-console.log('
-QA GATE PASSED (0 issues).');
+console.log('\nQA GATE PASSED (0 issues).');

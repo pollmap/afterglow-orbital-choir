@@ -3,5 +3,9 @@ dist/
 playwright-report/
 test-results/
 reports/screenshots/
+reports/console/
+skills-lock.json
 .env
+.env.local
 .DS_Store
+Thumbs.db

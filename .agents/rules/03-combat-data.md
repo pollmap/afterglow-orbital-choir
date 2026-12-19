@@ -1,3 +1,9 @@
+---
+trigger: glob
+globs: "**/src/data/**/*.json, **/src/domain/**/*.ts"
+description: 60Hz combat frame data contracts, hitbox/hurtbox separation, unified HitResolver, and resource separation rules.
+---
+
 # Combat Data and Timing
 
 - Simulation target: 60 ticks per second.

@@ -160,7 +160,7 @@ export class CombatLabScene extends Phaser.Scene {
     this.physics.world.setBounds(0, 0, 1280, 720);
     this.physics.world.gravity.y = 1250;
 
-    const g = this.make.graphics({ x: 0, y: 0, add: false });
+    const g = this.make.graphics({ x: 0, y: 0 }, false);
     g.fillStyle(0xe2e8f0, 1).fillRect(0, 0, 34, 68);
     g.generateTexture('player-placeholder', 34, 68);
     g.clear();
@@ -378,7 +378,7 @@ export class CombatLabScene extends Phaser.Scene {
       `CLASS [${this.classIndex + 1}/6]: ${this.activeClass.nameKo} (${this.activeClass.nameEn})  |  HP: ${this.playerHp}/${this.playerMaxHp}  HEAL: ${this.healCharges}`,
       `WEAPON: ${weaponName}  |  RITE (Q): ${riteName} (-${this.activeRite.interferenceCost})`,
       `FAITH / INTERFERENCE: ${this.interference.current}/${this.interference.max}  ${this.interference.isOverloaded ? '[OVERLOAD STUN!]' : ''}  |  SKY: ${skyTag}`,
-      `GUARD COUNTER: ${this.interference.guardCounterWindowFrames > 0 ? `${this.interference.guardCounterWindowFrames}f READY (PRESS J)` : 'NONE'}  |  ATTACK: ${this.attackFrame < 0 ? 'IDLE' : `${this.attackKind.toUpperCase()} f${this.attackFrame}`}`,
+      `GUARD COUNTER: ${this.interference.guardCounterWindowFrames > 0 ? `${this.interference.guardCounterWindowFrames}f READY (PRESS J)` : 'NONE'}  |  ATTACK: ${this.attackFrame < 0 ? (this.isDeflecting ? 'DEFLECT' : 'IDLE') : `${this.attackKind.toUpperCase()} f${this.attackFrame}`}`,
     ]);
   }
 

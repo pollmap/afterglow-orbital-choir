@@ -1,3 +1,8 @@
+---
+trigger: always_on
+description: Mandatory verification gates, test evidence, browser smoke checks, and asset license rules before merge.
+---
+
 # Review and Test Requirements
 
 - Do not claim a test passed unless its command was actually run and output inspected.
