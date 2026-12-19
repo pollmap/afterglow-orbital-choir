@@ -1,5 +1,9 @@
 import Phaser from 'phaser';
 import './style.css';
+import './ui/styles/gothic-hud.css';
+import { BootScene } from './scenes/BootScene';
+import { TitleClassSelectScene } from './scenes/TitleClassSelectScene';
+import { RoomScene } from './scenes/RoomScene';
 import { CombatLabScene } from './scenes/CombatLabScene';
 
 const debugPhysics = new URLSearchParams(window.location.search).get('debug') === '1';
@@ -9,7 +13,7 @@ const config: Phaser.Types.Core.GameConfig = {
   parent: 'game',
   width: 1280,
   height: 720,
-  backgroundColor: '#0c151b',
+  backgroundColor: '#0d0c11',
   scale: {
     mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH,
@@ -28,7 +32,7 @@ const config: Phaser.Types.Core.GameConfig = {
       fps: 60,
     },
   },
-  scene: [CombatLabScene],
+  scene: [BootScene, TitleClassSelectScene, RoomScene, CombatLabScene],
 };
 
 const game = new Phaser.Game(config);
